@@ -540,7 +540,14 @@
   }
 
   /* ---------- webrtc ---------- */
-  const RTC_CONFIG = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+  const RTC_CONFIG = {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+      { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+      { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' }
+    ]
+  };
   const CHUNK_SIZE = 16 * 1024;
   const active = {}; // requestId -> {pc, dc, role, ...}
   const handledOffers = new Set();
@@ -577,6 +584,12 @@
 
     dc.onopen = () => { sendFileOverChannel(requestId); };
     dc.onclose = () => {};
+    pc.oniceconnectionstatechange = () => {
+      if(['failed','disconnected','closed'].includes(pc.iceConnectionState) && active[requestId] && active[requestId].status !== 'done'){
+        active[requestId].status = 'failed';
+        renderSendProgress(requestId);
+      }
+    };
 
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
@@ -616,7 +629,7 @@
   function setupReceiverChannel(dc, offerObj, requestId){
     dc.binaryType = 'arraybuffer';
     let meta = null, chunks = [], received = 0;
-    active[requestId] = { dc, role:'receiver', status:'connecting', offerObj };
+    active[requestId] = Object.assign(active[requestId] || {}, { dc, role:'receiver', offerObj });
     dc.onmessage = (e) => {
       if(typeof e.data === 'string'){
         const msg = JSON.parse(e.data);
@@ -645,16 +658,23 @@
   async function acceptOffer(offerObj){
     const requestId = offerObj.id;
     handledOffers.add(requestId);
+    active[requestId] = { role:'receiver', status:'connecting', offerObj };
+    pendingRequest = null;
+    renderReceiveArea();
     const pc = new RTCPeerConnection(RTC_CONFIG);
     pc.ondatachannel = (e) => setupReceiverChannel(e.channel, offerObj, requestId);
+    pc.oniceconnectionstatechange = () => {
+      if(['failed','disconnected','closed'].includes(pc.iceConnectionState) && active[requestId] && active[requestId].status === 'connecting'){
+        active[requestId].status = 'failed';
+        renderReceiveArea();
+      }
+    };
+    active[requestId].pc = pc;
     await pc.setRemoteDescription({ type:'offer', sdp: offerObj.sdp });
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
     await waitIceComplete(pc);
-    if(active[requestId]) active[requestId].pc = pc;
     publish(topicTo(roomCode, offerObj.from, 'answer'), { id: requestId, sdp: pc.localDescription.sdp });
-    pendingRequest = null;
-    renderReceiveArea();
   }
 
   async function rejectOffer(offerObj){
@@ -746,9 +766,10 @@
     if(entry.status === 'sending') statusText = 'Mengirim ke ' + entry.target.name;
     if(entry.status === 'done') statusText = 'Terkirim ke ' + entry.target.name;
     if(entry.status === 'rejected') statusText = entry.target.name + ' menolak file ini';
+    if(entry.status === 'failed') statusText = 'Gagal terhubung ke ' + entry.target.name + ' — coba pastikan keduanya benar-benar online, lalu kirim ulang';
     card.innerHTML =
-      '<div class="top-row"><span>' + escapeHtml(entry.file.name) + '</span><span class="pct mono">' + (entry.status==='rejected' ? '' : pct + '%') + '</span></div>' +
-      '<div class="bar-track"><div class="bar-fill" style="width:' + (entry.status==='rejected' ? 0 : pct) + '%; background:' + (entry.status==='rejected' ? 'var(--danger)' : 'var(--signal)') + '"></div></div>' +
+      '<div class="top-row"><span>' + escapeHtml(entry.file.name) + '</span><span class="pct mono">' + (entry.status==='rejected'||entry.status==='failed' ? '' : pct + '%') + '</span></div>' +
+      '<div class="bar-track"><div class="bar-fill" style="width:' + (entry.status==='rejected'||entry.status==='failed' ? 0 : pct) + '%; background:' + (entry.status==='rejected'||entry.status==='failed' ? 'var(--danger)' : 'var(--signal)') + '"></div></div>' +
       '<div class="progress-note">' + statusText + '</div>';
     if(entry.status === 'done'){
       el('sendBtn').disabled = false;
@@ -756,7 +777,7 @@
       selectedTargetId = null;
       el('sendPanel').style.display = 'none';
     }
-    if(entry.status === 'rejected'){
+    if(entry.status === 'rejected' || entry.status === 'failed'){
       el('sendBtn').disabled = false;
       el('sendBtn').textContent = 'Coba lagi';
     }
@@ -780,8 +801,8 @@
       el('rejectBtn').addEventListener('click', ()=> rejectOffer(o));
       return;
     }
-    // otherwise show active receive progress / done, or idle
-    const receiving = Object.entries(active).find(([id,e]) => e.role === 'receiver' && (e.status==='receiving' || e.status==='connecting'));
+    // otherwise show active receive progress / done / failed, or idle
+    const receiving = Object.entries(active).find(([id,e]) => e.role === 'receiver' && (e.status==='receiving' || e.status==='connecting' || e.status==='failed'));
     if(receiving){
       area.innerHTML = '<div class="progress-card" id="rp_' + receiving[0] + '"></div>';
       renderReceiveProgress(receiving[0], receiving[1].progress || 0);
