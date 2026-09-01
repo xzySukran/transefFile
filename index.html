@@ -6,6 +6,7 @@
 <title>Kirim — transfer file langsung antar perangkat</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <style>
   :root{
     --bg: #0E141F;
@@ -440,56 +441,102 @@
   let myName = detectName(myType);
   let roomCode = randomRoomCode();
 
-  /* ---------- storage helpers ---------- */
-  async function readJSON(key, fallback){
-    try{
-      const res = await window.storage.get(key, true);
-      if(!res || !res.value) return fallback;
-      return JSON.parse(res.value);
-    }catch(e){ return fallback; }
+  /* ---------- realtime bus (broker MQTT publik, tanpa akun) ---------- */
+  const TOPIC_NS = 'kirimfileapp-v1';
+  function topicPresence(room, devId){ return TOPIC_NS + '/' + room + '/presence/' + devId; }
+  function topicPresenceWildcard(room){ return TOPIC_NS + '/' + room + '/presence/+'; }
+  function topicTo(room, targetId, kind){ return TOPIC_NS + '/' + room + '/to/' + targetId + '/' + kind; }
+
+  const mqttClient = mqtt.connect('wss://broker.hivemq.com:8884/mqtt', {
+    clientId: 'kfa_' + myId,
+    clean: true,
+    reconnectPeriod: 2000
+  });
+  let mqttReady = false;
+
+  function subscribeRoom(room){
+    mqttClient.subscribe(topicPresenceWildcard(room));
+    mqttClient.subscribe(topicTo(room, myId, 'offer'));
+    mqttClient.subscribe(topicTo(room, myId, 'answer'));
+    mqttClient.subscribe(topicTo(room, myId, 'reject'));
   }
-  async function writeJSON(key, val){
-    try{ await window.storage.set(key, JSON.stringify(val), true); }
-    catch(e){ console.error('storage write failed', e); }
+  function unsubscribeRoom(room){
+    mqttClient.unsubscribe(topicPresenceWildcard(room));
+    mqttClient.unsubscribe(topicTo(room, myId, 'offer'));
+    mqttClient.unsubscribe(topicTo(room, myId, 'answer'));
+    mqttClient.unsubscribe(topicTo(room, myId, 'reject'));
   }
-  function roomKey(name){ return 'room_' + roomCode + '_' + name; }
+  function publish(topic, obj){
+    mqttClient.publish(topic, obj === null ? '' : JSON.stringify(obj), { qos: 0 });
+  }
+
+  mqttClient.on('connect', () => {
+    mqttReady = true;
+    subscribeRoom(roomCode);
+    publishPresence();
+  });
+  mqttClient.on('reconnect', () => { showToast('Menghubungkan ulang...'); });
+
+  mqttClient.on('message', (topic, payloadBuf) => {
+    const payloadStr = payloadBuf.toString();
+    const parts = topic.split('/'); // [ns, room, 'presence', devId]  OR  [ns, room, 'to', myId, kind]
+    if(parts[2] === 'presence'){
+      const devId = parts[3];
+      if(devId === myId) return;
+      if(!payloadStr){ delete devices[devId]; renderDeviceList(); return; }
+      try{
+        devices[devId] = JSON.parse(payloadStr);
+        renderDeviceList();
+      }catch(e){}
+      return;
+    }
+    if(parts[2] === 'to'){
+      const kind = parts[4];
+      let data;
+      try{ data = JSON.parse(payloadStr); }catch(e){ return; }
+      if(kind === 'offer') handleIncomingOffer(data);
+      else if(kind === 'answer') handleIncomingAnswer(data);
+      else if(kind === 'reject') handleIncomingReject(data);
+    }
+  });
 
   /* ---------- presence ---------- */
-  let devices = []; // other devices in room
-  async function pushPresence(){
-    const key = roomKey('presence');
-    let list = await readJSON(key, []);
-    list = list.filter(d => d.id !== myId && (Date.now() - d.lastSeen < 12000));
-    list.push({ id:myId, name:myName, type:myType, lastSeen: Date.now() });
-    await writeJSON(key, list);
+  let devices = {}; // id -> {id,name,type,ts}
+  function publishPresence(){
+    if(!mqttReady) return;
+    publish(topicPresence(roomCode, myId), { id:myId, name:myName, type:myType, ts: Date.now() });
   }
-  async function refreshDeviceList(){
-    const key = roomKey('presence');
-    let list = await readJSON(key, []);
-    list = list.filter(d => d.id !== myId && (Date.now() - d.lastSeen < 12000));
-    devices = list;
-    renderDeviceList();
+  function pruneStaleDevices(){
+    let changed = false;
+    Object.keys(devices).forEach(id=>{
+      if(Date.now() - devices[id].ts > 12000){ delete devices[id]; changed = true; }
+    });
+    if(changed) renderDeviceList();
   }
-  async function removeSelfFromRoom(code){
-    const key = 'room_' + code + '_presence';
-    let list = await readJSON(key, []);
-    list = list.filter(d => d.id !== myId);
-    await writeJSON(key, list);
+  function leaveRoom(room){
+    publish(topicPresence(room, myId), null); // clear retained presence
+    unsubscribeRoom(room);
   }
 
   /* ---------- signaling: offers / answers / rejects ---------- */
-  async function upsertList(keyName, entry){
-    const key = roomKey(keyName);
-    let list = await readJSON(key, []);
-    list = list.filter(x => x.id !== entry.id && Date.now() - x.ts < 90000);
-    list.push(entry);
-    await writeJSON(key, list);
+  function handleIncomingOffer(data){
+    if(handledOffers.has(data.id)) return;
+    if(!pendingRequest){ pendingRequest = data; renderReceiveArea(); }
   }
-  async function removeFromList(keyName, id){
-    const key = roomKey(keyName);
-    let list = await readJSON(key, []);
-    list = list.filter(x => x.id !== id);
-    await writeJSON(key, list);
+  function handleIncomingAnswer(data){
+    const entry = active[data.id];
+    if(entry && entry.role === 'sender' && entry.pc && !appliedAnswers.has(data.id)){
+      appliedAnswers.add(data.id);
+      entry.pc.setRemoteDescription({ type:'answer', sdp: data.sdp }).catch(()=>{});
+    }
+  }
+  function handleIncomingReject(data){
+    const entry = active[data.id];
+    if(entry && entry.role === 'sender' && !handledRejects.has(data.id)){
+      handledRejects.add(data.id);
+      entry.status = 'rejected';
+      renderSendProgress(data.id);
+    }
   }
 
   /* ---------- webrtc ---------- */
@@ -535,11 +582,10 @@
     await pc.setLocalDescription(offer);
     await waitIceComplete(pc);
 
-    await upsertList('offers', {
-      id: requestId, from: myId, fromName: myName, to: target.id,
+    publish(topicTo(roomCode, target.id, 'offer'), {
+      id: requestId, from: myId, fromName: myName,
       sdp: pc.localDescription.sdp,
-      fileName: file.name, fileSize: file.size, fileType: file.type || 'application/octet-stream',
-      ts: Date.now()
+      fileName: file.name, fileSize: file.size, fileType: file.type || 'application/octet-stream'
     });
   }
 
@@ -606,56 +652,19 @@
     await pc.setLocalDescription(answer);
     await waitIceComplete(pc);
     if(active[requestId]) active[requestId].pc = pc;
-    await upsertList('answers', { id: requestId, sdp: pc.localDescription.sdp, ts: Date.now() });
-    await removeFromList('offers', requestId);
+    publish(topicTo(roomCode, offerObj.from, 'answer'), { id: requestId, sdp: pc.localDescription.sdp });
     pendingRequest = null;
     renderReceiveArea();
   }
 
   async function rejectOffer(offerObj){
     handledOffers.add(offerObj.id);
-    await upsertList('rejects', { id: offerObj.id, ts: Date.now() });
-    await removeFromList('offers', offerObj.id);
+    publish(topicTo(roomCode, offerObj.from, 'reject'), { id: offerObj.id });
     pendingRequest = null;
     renderReceiveArea();
   }
 
-  /* ---------- polling loop ---------- */
   let pendingRequest = null; // offer object waiting for accept/reject
-  async function pollSignals(){
-    // incoming offers addressed to me
-    const offers = await readJSON(roomKey('offers'), []);
-    const forMe = offers.filter(o => o.to === myId && !handledOffers.has(o.id));
-    if(forMe.length && !pendingRequest){
-      pendingRequest = forMe[0];
-      renderReceiveArea();
-    }
-
-    // answers to my outgoing offers
-    const answers = await readJSON(roomKey('answers'), []);
-    for(const a of answers){
-      const entry = active[a.id];
-      if(entry && entry.role === 'sender' && entry.pc && !appliedAnswers.has(a.id)){
-        appliedAnswers.add(a.id);
-        try{
-          await entry.pc.setRemoteDescription({ type:'answer', sdp: a.sdp });
-        }catch(e){}
-        removeFromList('answers', a.id);
-      }
-    }
-
-    // rejects to my outgoing offers
-    const rejects = await readJSON(roomKey('rejects'), []);
-    for(const r of rejects){
-      const entry = active[r.id];
-      if(entry && entry.role === 'sender' && !handledRejects.has(r.id)){
-        handledRejects.add(r.id);
-        entry.status = 'rejected';
-        renderSendProgress(r.id);
-        removeFromList('rejects', r.id);
-      }
-    }
-  }
 
   /* ---------- rendering ---------- */
   const el = id => document.getElementById(id);
@@ -670,13 +679,14 @@
   }
 
   function renderDeviceList(){
-    el('deviceCount').textContent = devices.length + ' online';
+    const list2 = Object.values(devices);
+    el('deviceCount').textContent = list2.length + ' online';
     const list = el('deviceList');
-    if(devices.length === 0){
+    if(list2.length === 0){
       list.innerHTML = '<div class="empty-state">Belum ada perangkat lain di ruang <b class="mono">' + roomCode + '</b>. Buka halaman ini di perangkat lain lalu masukkan kode yang sama.</div>';
       return;
     }
-    list.innerHTML = devices.map(d => (
+    list.innerHTML = list2.map(d => (
       '<div class="device-item' + (selectedTargetId === d.id ? ' selected' : '') + '" data-id="' + d.id + '">' +
         '<div class="icon">' + ICONS[d.type] + '</div>' +
         '<div class="meta"><div class="dname">' + escapeHtml(d.name) + '</div><div class="dtype">' + TYPE_LABEL[d.type] + '</div></div>' +
@@ -694,7 +704,7 @@
     selectedTargetId = id;
     chosenFile = null;
     renderDeviceList();
-    const target = devices.find(d=>d.id===id);
+    const target = devices[id];
     if(!target) return;
     el('sendPanel').style.display = 'block';
     el('sendTargetName').textContent = target.name;
@@ -713,7 +723,7 @@
   }
   el('sendBtn').addEventListener('click', ()=>{
     if(!chosenFile || !selectedTargetId) return;
-    const target = devices.find(d=>d.id===selectedTargetId);
+    const target = devices[selectedTargetId];
     if(!target) return;
     el('sendBtn').disabled = true;
     el('sendBtn').textContent = 'Mengirim...';
@@ -840,38 +850,38 @@
       myType = b.dataset.type;
       renderIdentity();
       el('typePopover').classList.remove('open');
-      pushPresence();
+      publishPresence();
     });
   });
   let nameDebounce = null;
   el('nameInput').addEventListener('input', (e)=>{
     myName = e.target.value.slice(0,24) || 'Perangkat';
     clearTimeout(nameDebounce);
-    nameDebounce = setTimeout(pushPresence, 400);
+    nameDebounce = setTimeout(publishPresence, 400);
   });
 
-  el('roomInput').value = roomCode;
-  el('roomInput').addEventListener('change', async (e)=>{
+  function switchRoom(next){
     const oldCode = roomCode;
+    if(next === oldCode) return;
+    leaveRoom(oldCode);
+    roomCode = next;
+    devices = {};
+    renderDeviceList();
+    subscribeRoom(roomCode);
+    publishPresence();
+    showToast('Bergabung ke ruang ' + roomCode);
+  }
+
+  el('roomInput').value = roomCode;
+  el('roomInput').addEventListener('change', (e)=>{
     const next = (e.target.value || '').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6) || randomRoomCode();
     e.target.value = next;
-    if(next === oldCode) return;
-    await removeSelfFromRoom(oldCode);
-    roomCode = next;
-    devices = [];
-    renderDeviceList();
-    pushPresence();
-    showToast('Bergabung ke ruang ' + roomCode);
+    switchRoom(next);
   });
-  el('newCodeBtn').addEventListener('click', async ()=>{
-    const oldCode = roomCode;
-    await removeSelfFromRoom(oldCode);
-    roomCode = randomRoomCode();
-    el('roomInput').value = roomCode;
-    devices = [];
-    renderDeviceList();
-    pushPresence();
-    showToast('Ruang baru dibuat: ' + roomCode);
+  el('newCodeBtn').addEventListener('click', ()=>{
+    const next = randomRoomCode();
+    el('roomInput').value = next;
+    switchRoom(next);
   });
   el('copyCodeBtn').addEventListener('click', async ()=>{
     try{ await navigator.clipboard.writeText(roomCode); showToast('Kode ' + roomCode + ' disalin'); }
@@ -893,11 +903,9 @@
   renderIdentity();
   renderDeviceList();
   renderReceiveArea();
-  pushPresence();
-  setInterval(pushPresence, 3000);
-  setInterval(refreshDeviceList, 2000);
-  setInterval(pollSignals, 1500);
-  window.addEventListener('pagehide', ()=>{ removeSelfFromRoom(roomCode); });
+  setInterval(publishPresence, 3000);
+  setInterval(pruneStaleDevices, 2000);
+  window.addEventListener('pagehide', ()=>{ leaveRoom(roomCode); });
 
 })();
 </script>
