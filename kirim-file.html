@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kirim — transfer file langsung antar perangkat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #0E141F;
+    --surface: #161E2C;
+    --surface-2: #1D2637;
+    --border: #2A3548;
+    --text: #E9EEF6;
+    --text-muted: #8493AA;
+    --signal: #4FD8C7;
+    --signal-dim: #245E58;
+    --warn: #F0975B;
+    --danger: #E86B6B;
+    --radius: 12px;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ height:100%; }
+  body{
+    margin:0;
+    background: radial-gradient(120% 140% at 50% -10%, #142033 0%, var(--bg) 55%);
+    color: var(--text);
+    font-family: 'Inter', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    min-height:100vh;
+    display:flex;
+    justify-content:center;
+    padding: 28px 16px 60px;
+  }
+  .app{ width:100%; max-width: 460px; }
+  h1,h2,h3{ font-family:'Space Grotesk', sans-serif; margin:0; }
+  .mono{ font-family:'JetBrains Mono', monospace; letter-spacing:0.02em; }
+
+  /* header */
+  .brand{ display:flex; align-items:baseline; gap:10px; margin-bottom:4px; }
+  .brand h1{ font-size:22px; font-weight:700; color:var(--text); }
+  .brand span{ font-size:13px; color:var(--text-muted); }
+  .tagline{ color:var(--text-muted); font-size:13.5px; line-height:1.5; margin:0 0 22px; }
+
+  /* identity card */
+  .identity{
+    background: var(--surface);
+    border:1px solid var(--border);
+    border-radius: var(--radius);
+    padding:14px;
+    display:flex;
+    align-items:center;
+    gap:12px;
+    margin-bottom:14px;
+  }
+  .device-icon-btn{
+    position:relative;
+    width:46px; height:46px; flex:none;
+    border-radius:10px;
+    background: var(--surface-2);
+    border:1px solid var(--border);
+    color: var(--signal);
+    display:flex; align-items:center; justify-content:center;
+    cursor:pointer;
+  }
+  .device-icon-btn svg{ width:22px; height:22px; }
+  .identity-fields{ flex:1; min-width:0; }
+  .name-input{
+    width:100%;
+    background:transparent;
+    border:none;
+    border-bottom:1px solid transparent;
+    color:var(--text);
+    font-family:'Space Grotesk', sans-serif;
+    font-size:15.5px;
+    font-weight:600;
+    padding:2px 0;
+    outline:none;
+  }
+  .name-input:focus{ border-bottom-color: var(--signal); }
+  .identity-sub{ font-size:12px; color:var(--text-muted); margin-top:2px; }
+
+  .type-popover{
+    position:absolute; top:52px; left:0; z-index:20;
+    background:var(--surface-2); border:1px solid var(--border);
+    border-radius:10px; padding:6px; display:none; gap:4px;
+  }
+  .type-popover.open{ display:flex; }
+  .type-popover button{
+    width:38px; height:38px; border-radius:8px; border:1px solid transparent;
+    background:transparent; color:var(--text-muted); cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .type-popover button svg{ width:18px; height:18px; }
+  .type-popover button.active{ background:var(--signal-dim); color:var(--signal); border-color:var(--signal); }
+
+  /* room */
+  .room{
+    background: var(--surface);
+    border:1px solid var(--border);
+    border-radius: var(--radius);
+    padding:14px;
+    margin-bottom:24px;
+  }
+  .room-row{ display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .room-label{ font-size:12px; color:var(--text-muted); margin-bottom:6px; }
+  .room-code-input{
+    background:var(--surface-2);
+    border:1px solid var(--border);
+    border-radius:8px;
+    color:var(--signal);
+    font-size:16px;
+    padding:8px 10px;
+    width:110px;
+    text-transform:uppercase;
+    outline:none;
+  }
+  .room-code-input:focus{ border-color:var(--signal); }
+  .room-actions{ display:flex; gap:8px; }
+  .ghost-btn{
+    background:transparent;
+    border:1px solid var(--border);
+    color:var(--text-muted);
+    padding:8px 12px;
+    border-radius:8px;
+    font-size:13px;
+    cursor:pointer;
+  }
+  .ghost-btn:hover{ border-color:var(--signal); color:var(--signal); }
+  .room-note{ font-size:12px; color:var(--text-muted); margin-top:10px; line-height:1.5; }
+
+  /* tabs */
+  .tabs{
+    display:flex;
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius: var(--radius);
+    padding:4px;
+    margin-bottom:18px;
+    position:relative;
+  }
+  .tab-btn{
+    flex:1;
+    padding:10px 0;
+    text-align:center;
+    background:transparent;
+    border:none;
+    color:var(--text-muted);
+    font-family:'Space Grotesk', sans-serif;
+    font-weight:600;
+    font-size:14px;
+    border-radius:8px;
+    cursor:pointer;
+    position:relative;
+  }
+  .tab-btn.active{ background:var(--surface-2); color:var(--signal); }
+  .tab-dot{
+    position:absolute; top:6px; right:16px;
+    width:7px; height:7px; border-radius:50%;
+    background:var(--warn); display:none;
+  }
+  .tab-dot.show{ display:block; }
+
+  section{ display:none; }
+  section.active{ display:block; }
+
+  /* scanning header w/ radar */
+  .scan-heading{ display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+  .radar{ position:relative; width:20px; height:20px; flex:none; }
+  .radar span{
+    position:absolute; inset:0; border-radius:50%;
+    border:1.5px solid var(--signal);
+    opacity:0; animation: pulse 2.4s ease-out infinite;
+  }
+  .radar span:nth-child(2){ animation-delay: 0.8s; }
+  .radar span:nth-child(3){ animation-delay: 1.6s; }
+  .radar i{
+    position:absolute; inset:6px; border-radius:50%; background:var(--signal);
+  }
+  @keyframes pulse{
+    0%{ transform:scale(0.4); opacity:0.8; }
+    100%{ transform:scale(2.6); opacity:0; }
+  }
+  .scan-heading h2{ font-size:15px; font-weight:600; color:var(--text); }
+  .scan-heading .count{ font-size:12px; color:var(--text-muted); margin-left:auto; }
+
+  .device-list{ display:flex; flex-direction:column; gap:8px; margin-bottom:18px; }
+  .empty-state{
+    border:1px dashed var(--border);
+    border-radius: var(--radius);
+    padding:26px 16px;
+    text-align:center;
+    color:var(--text-muted);
+    font-size:13px;
+    line-height:1.6;
+  }
+  .device-item{
+    display:flex; align-items:center; gap:12px;
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius: var(--radius);
+    padding:12px;
+    cursor:pointer;
+    transition: border-color .15s;
+  }
+  .device-item:hover{ border-color: var(--signal); }
+  .device-item.selected{ border-color:var(--signal); background:var(--surface-2); }
+  .device-item .icon{
+    width:38px; height:38px; border-radius:9px; flex:none;
+    background:var(--surface-2); border:1px solid var(--border);
+    display:flex; align-items:center; justify-content:center; color:var(--signal);
+  }
+  .device-item .icon svg{ width:18px; height:18px; }
+  .device-item .meta{ flex:1; min-width:0; }
+  .device-item .meta .dname{ font-family:'Space Grotesk', sans-serif; font-weight:600; font-size:14.5px; }
+  .device-item .meta .dtype{ font-size:12px; color:var(--text-muted); }
+  .status-dot{ width:8px; height:8px; border-radius:50%; background:var(--signal); flex:none; }
+
+  /* send panel */
+  .send-panel{
+    background:var(--surface);
+    border:1px solid var(--signal);
+    border-radius: var(--radius);
+    padding:16px;
+    margin-bottom:18px;
+  }
+  .send-panel .to{ font-size:12.5px; color:var(--text-muted); margin-bottom:10px; }
+  .send-panel .to b{ color:var(--text); }
+  .file-drop{
+    border:1.5px dashed var(--border);
+    border-radius:10px;
+    padding:20px 14px;
+    text-align:center;
+    cursor:pointer;
+    color:var(--text-muted);
+    font-size:13px;
+  }
+  .file-drop:hover{ border-color:var(--signal); color:var(--signal); }
+  .file-chosen{
+    display:flex; align-items:center; justify-content:space-between;
+    background:var(--surface-2); border:1px solid var(--border); border-radius:10px;
+    padding:10px 12px; font-size:13.5px; margin-top:2px;
+  }
+  .file-chosen .fname{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-right:10px; }
+  .file-chosen .fsize{ color:var(--text-muted); font-size:12px; flex:none; }
+
+  .primary-btn{
+    width:100%;
+    background: var(--signal);
+    color:#08221E;
+    border:none;
+    padding:12px;
+    border-radius:10px;
+    font-family:'Space Grotesk', sans-serif;
+    font-weight:700;
+    font-size:14.5px;
+    cursor:pointer;
+    margin-top:12px;
+  }
+  .primary-btn:disabled{ opacity:0.4; cursor:not-allowed; }
+  .primary-btn.danger{ background:var(--danger); color:#2A0E0E; }
+
+  /* incoming request */
+  .request-card{
+    background:var(--surface);
+    border:1px solid var(--warn);
+    border-radius: var(--radius);
+    padding:16px;
+    margin-bottom:18px;
+  }
+  .request-card .from{ font-size:12.5px; color:var(--text-muted); margin-bottom:8px; }
+  .request-card .from b{ color:var(--text); }
+  .request-card .file-row{
+    display:flex; align-items:center; gap:10px;
+    background:var(--surface-2); border:1px solid var(--border); border-radius:10px;
+    padding:10px 12px; margin-bottom:14px;
+  }
+  .request-card .file-row .fname{ font-weight:600; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .request-card .file-row .fsize{ font-size:12px; color:var(--text-muted); }
+  .btn-row{ display:flex; gap:10px; }
+  .btn-row .primary-btn{ margin-top:0; }
+  .btn-accept{ background:var(--signal); color:#08221E; }
+  .btn-reject{ background:transparent; border:1px solid var(--danger); color:var(--danger); }
+
+  /* progress */
+  .progress-card{
+    background:var(--surface); border:1px solid var(--border); border-radius: var(--radius);
+    padding:16px; margin-bottom:18px;
+  }
+  .progress-card .top-row{ display:flex; justify-content:space-between; font-size:13px; margin-bottom:8px; }
+  .progress-card .top-row .pct{ color:var(--signal); }
+  .bar-track{ height:8px; background:var(--surface-2); border-radius:6px; overflow:hidden; }
+  .bar-fill{ height:100%; background:var(--signal); width:0%; transition: width .18s; }
+  .progress-note{ font-size:12px; color:var(--text-muted); margin-top:8px; }
+
+  .done-card{
+    background:var(--surface); border:1px solid var(--signal); border-radius: var(--radius);
+    padding:16px; margin-bottom:18px; text-align:center;
+  }
+  .done-card .fname{ font-weight:600; margin:8px 0 2px; }
+  .done-card .fsize{ font-size:12px; color:var(--text-muted); margin-bottom:14px; }
+  a.download-link{
+    display:inline-block; background:var(--signal); color:#08221E; text-decoration:none;
+    font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:14px;
+    padding:11px 18px; border-radius:10px; margin-bottom:8px;
+  }
+
+  .idle-note{
+    text-align:center; color:var(--text-muted); font-size:13px; line-height:1.7;
+    padding:30px 10px;
+  }
+  input[type=file]{ display:none; }
+  .toast{
+    position:fixed; left:50%; bottom:24px; transform:translateX(-50%);
+    background:var(--surface-2); border:1px solid var(--signal); color:var(--text);
+    padding:10px 16px; border-radius:10px; font-size:13px; opacity:0; pointer-events:none;
+    transition: opacity .2s, bottom .2s;
+  }
+  .toast.show{ opacity:1; bottom:32px; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="brand"><h1>Kirim</h1><span>transfer file utuh antar perangkat</span></div>
+  <p class="tagline">Berjalan langsung dari peramban ke peramban — file dikirim apa adanya, tanpa dikompres ulang, di iOS, Windows, maupun Android.</p>
+
+  <div class="identity">
+    <div style="position:relative">
+      <button class="device-icon-btn" id="deviceIconBtn"></button>
+      <div class="type-popover" id="typePopover">
+        <button data-type="laptop" title="Laptop"></button>
+        <button data-type="desktop" title="Desktop"></button>
+        <button data-type="phone" title="Ponsel"></button>
+        <button data-type="tablet" title="Tablet"></button>
+      </div>
+    </div>
+    <div class="identity-fields">
+      <input class="name-input" id="nameInput" maxlength="24" />
+      <div class="identity-sub">Nama & jenis ini yang dilihat perangkat lain</div>
+    </div>
+  </div>
+
+  <div class="room">
+    <div class="room-label">Kode ruang</div>
+    <div class="room-row">
+      <input class="room-code-input mono" id="roomInput" maxlength="6" />
+      <div class="room-actions">
+        <button class="ghost-btn" id="newCodeBtn">Kode baru</button>
+        <button class="ghost-btn" id="copyCodeBtn">Salin</button>
+      </div>
+    </div>
+    <div class="room-note">Peramban tidak bisa memindai jaringan lokal secara langsung, jadi "sekitar" di sini berarti perangkat yang membuka kode ruang yang sama. Bagikan kode ini ke perangkat tujuan supaya kalian saling terlihat — siapa pun dengan kode ini bisa melihat nama perangkatmu.</div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="kirim">Pengirim</button>
+    <button class="tab-btn" data-tab="terima">Penerima<span class="tab-dot" id="tabDot"></span></button>
+  </div>
+
+  <section id="tab-kirim" class="active">
+    <div class="scan-heading">
+      <div class="radar"><span></span><span></span><span></span><i></i></div>
+      <h2>Perangkat di ruang ini</h2>
+      <span class="count" id="deviceCount">0 online</span>
+    </div>
+
+    <div class="device-list" id="deviceList"></div>
+
+    <div id="sendPanel" class="send-panel" style="display:none">
+      <div class="to">Mengirim ke <b id="sendTargetName"></b></div>
+      <div id="fileArea">
+        <label class="file-drop" for="fileInput">Ketuk untuk memilih file</label>
+        <input type="file" id="fileInput" />
+      </div>
+      <button class="primary-btn" id="sendBtn" disabled>Pilih file dahulu</button>
+    </div>
+
+    <div id="sendProgressArea"></div>
+  </section>
+
+  <section id="tab-terima">
+    <div id="receiveArea">
+      <div class="idle-note">Menunggu kiriman file. Biarkan tab ini terbuka — permintaan masuk akan muncul di sini.</div>
+    </div>
+  </section>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ---------- icons ---------- */
+  const ICONS = {
+    laptop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg>',
+    desktop:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg>',
+    phone:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>',
+    tablet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M11 18h2"/></svg>'
+  };
+  const TYPE_LABEL = { laptop:'Laptop', desktop:'Desktop', phone:'Ponsel', tablet:'Tablet' };
+
+  /* ---------- device identity ---------- */
+  function uid(n){
+    n = n||10;
+    return Array.from(crypto.getRandomValues(new Uint8Array(n))).map(b=>b.toString(36)).join('').slice(0,n);
+  }
+  function randomRoomCode(){
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let s=''; for(let i=0;i<4;i++) s+=chars[Math.floor(Math.random()*chars.length)];
+    return s;
+  }
+  function detectType(){
+    const ua = navigator.userAgent;
+    const touch = navigator.maxTouchPoints > 1 || 'ontouchstart' in window;
+    if(/iPad/i.test(ua) || (/Macintosh/i.test(ua) && touch)) return 'tablet';
+    if(/iPhone/i.test(ua)) return 'phone';
+    if(/Android/i.test(ua)) return touch && Math.min(screen.width,screen.height) > 500 ? 'tablet' : 'phone';
+    if(touch) return 'tablet';
+    return 'laptop';
+  }
+  function detectName(type){
+    const ua = navigator.userAgent;
+    let os = 'Perangkat';
+    if(/Windows/i.test(ua)) os = 'Windows';
+    else if(/iPhone/i.test(ua)) os = 'iPhone';
+    else if(/iPad/i.test(ua)) os = 'iPad';
+    else if(/Macintosh/i.test(ua)) os = 'Mac';
+    else if(/Android/i.test(ua)) os = 'Android';
+    else if(/Linux/i.test(ua)) os = 'Linux';
+    if(os==='iPhone' || os==='iPad') return os;
+    return os + ' ' + TYPE_LABEL[type];
+  }
+
+  const myId = uid(10);
+  let myType = detectType();
+  let myName = detectName(myType);
+  let roomCode = randomRoomCode();
+
+  /* ---------- storage helpers ---------- */
+  async function readJSON(key, fallback){
+    try{
+      const res = await window.storage.get(key, true);
+      if(!res || !res.value) return fallback;
+      return JSON.parse(res.value);
+    }catch(e){ return fallback; }
+  }
+  async function writeJSON(key, val){
+    try{ await window.storage.set(key, JSON.stringify(val), true); }
+    catch(e){ console.error('storage write failed', e); }
+  }
+  function roomKey(name){ return 'room_' + roomCode + '_' + name; }
+
+  /* ---------- presence ---------- */
+  let devices = []; // other devices in room
+  async function pushPresence(){
+    const key = roomKey('presence');
+    let list = await readJSON(key, []);
+    list = list.filter(d => d.id !== myId && (Date.now() - d.lastSeen < 12000));
+    list.push({ id:myId, name:myName, type:myType, lastSeen: Date.now() });
+    await writeJSON(key, list);
+  }
+  async function refreshDeviceList(){
+    const key = roomKey('presence');
+    let list = await readJSON(key, []);
+    list = list.filter(d => d.id !== myId && (Date.now() - d.lastSeen < 12000));
+    devices = list;
+    renderDeviceList();
+  }
+  async function removeSelfFromRoom(code){
+    const key = 'room_' + code + '_presence';
+    let list = await readJSON(key, []);
+    list = list.filter(d => d.id !== myId);
+    await writeJSON(key, list);
+  }
+
+  /* ---------- signaling: offers / answers / rejects ---------- */
+  async function upsertList(keyName, entry){
+    const key = roomKey(keyName);
+    let list = await readJSON(key, []);
+    list = list.filter(x => x.id !== entry.id && Date.now() - x.ts < 90000);
+    list.push(entry);
+    await writeJSON(key, list);
+  }
+  async function removeFromList(keyName, id){
+    const key = roomKey(keyName);
+    let list = await readJSON(key, []);
+    list = list.filter(x => x.id !== id);
+    await writeJSON(key, list);
+  }
+
+  /* ---------- webrtc ---------- */
+  const RTC_CONFIG = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+  const CHUNK_SIZE = 16 * 1024;
+  const active = {}; // requestId -> {pc, dc, role, ...}
+  const handledOffers = new Set();
+  const appliedAnswers = new Set();
+  const handledRejects = new Set();
+
+  function waitIceComplete(pc){
+    if(pc.iceGatheringState === 'complete') return Promise.resolve();
+    return new Promise(resolve=>{
+      const timeout = setTimeout(resolve, 3000);
+      pc.addEventListener('icegatheringstatechange', function h(){
+        if(pc.iceGatheringState === 'complete'){
+          pc.removeEventListener('icegatheringstatechange', h);
+          clearTimeout(timeout);
+          resolve();
+        }
+      });
+    });
+  }
+
+  function fmtSize(bytes){
+    if(bytes < 1024) return bytes + ' B';
+    if(bytes < 1024*1024) return (bytes/1024).toFixed(1) + ' KB';
+    return (bytes/(1024*1024)).toFixed(1) + ' MB';
+  }
+
+  async function startSend(target, file){
+    const requestId = uid(12);
+    const pc = new RTCPeerConnection(RTC_CONFIG);
+    const dc = pc.createDataChannel('file');
+    dc.binaryType = 'arraybuffer';
+    active[requestId] = { pc, dc, role:'sender', file, target, status:'connecting' };
+    renderSendProgress(requestId);
+
+    dc.onopen = () => { sendFileOverChannel(requestId); };
+    dc.onclose = () => {};
+
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await waitIceComplete(pc);
+
+    await upsertList('offers', {
+      id: requestId, from: myId, fromName: myName, to: target.id,
+      sdp: pc.localDescription.sdp,
+      fileName: file.name, fileSize: file.size, fileType: file.type || 'application/octet-stream',
+      ts: Date.now()
+    });
+  }
+
+  async function sendFileOverChannel(requestId){
+    const entry = active[requestId];
+    if(!entry) return;
+    const { dc, file } = entry;
+    entry.status = 'sending';
+    dc.send(JSON.stringify({ type:'meta', name:file.name, size:file.size, mime:file.type || 'application/octet-stream' }));
+    let offset = 0;
+    while(offset < file.size){
+      const slice = file.slice(offset, offset + CHUNK_SIZE);
+      const buf = await slice.arrayBuffer();
+      while(dc.bufferedAmount > 1024*1024){
+        await new Promise(r=>setTimeout(r, 25));
+      }
+      if(dc.readyState !== 'open') return;
+      dc.send(buf);
+      offset += buf.byteLength;
+      entry.progress = offset / file.size;
+      renderSendProgress(requestId);
+    }
+    dc.send(JSON.stringify({ type:'eof' }));
+    entry.status = 'done';
+    renderSendProgress(requestId);
+  }
+
+  function setupReceiverChannel(dc, offerObj, requestId){
+    dc.binaryType = 'arraybuffer';
+    let meta = null, chunks = [], received = 0;
+    active[requestId] = { dc, role:'receiver', status:'connecting', offerObj };
+    dc.onmessage = (e) => {
+      if(typeof e.data === 'string'){
+        const msg = JSON.parse(e.data);
+        if(msg.type === 'meta'){
+          meta = msg; chunks = []; received = 0;
+          active[requestId].status = 'receiving';
+          active[requestId].meta = meta;
+          renderReceiveProgress(requestId, 0);
+        } else if(msg.type === 'eof'){
+          const blob = new Blob(chunks, { type: meta.mime || 'application/octet-stream' });
+          active[requestId].status = 'done';
+          active[requestId].blob = blob;
+          active[requestId].meta = meta;
+          renderReceiveDone(requestId);
+        }
+      } else {
+        chunks.push(e.data);
+        received += e.data.byteLength;
+        if(meta){
+          renderReceiveProgress(requestId, received / meta.size);
+        }
+      }
+    };
+  }
+
+  async function acceptOffer(offerObj){
+    const requestId = offerObj.id;
+    handledOffers.add(requestId);
+    const pc = new RTCPeerConnection(RTC_CONFIG);
+    pc.ondatachannel = (e) => setupReceiverChannel(e.channel, offerObj, requestId);
+    await pc.setRemoteDescription({ type:'offer', sdp: offerObj.sdp });
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    await waitIceComplete(pc);
+    if(active[requestId]) active[requestId].pc = pc;
+    await upsertList('answers', { id: requestId, sdp: pc.localDescription.sdp, ts: Date.now() });
+    await removeFromList('offers', requestId);
+    pendingRequest = null;
+    renderReceiveArea();
+  }
+
+  async function rejectOffer(offerObj){
+    handledOffers.add(offerObj.id);
+    await upsertList('rejects', { id: offerObj.id, ts: Date.now() });
+    await removeFromList('offers', offerObj.id);
+    pendingRequest = null;
+    renderReceiveArea();
+  }
+
+  /* ---------- polling loop ---------- */
+  let pendingRequest = null; // offer object waiting for accept/reject
+  async function pollSignals(){
+    // incoming offers addressed to me
+    const offers = await readJSON(roomKey('offers'), []);
+    const forMe = offers.filter(o => o.to === myId && !handledOffers.has(o.id));
+    if(forMe.length && !pendingRequest){
+      pendingRequest = forMe[0];
+      renderReceiveArea();
+    }
+
+    // answers to my outgoing offers
+    const answers = await readJSON(roomKey('answers'), []);
+    for(const a of answers){
+      const entry = active[a.id];
+      if(entry && entry.role === 'sender' && entry.pc && !appliedAnswers.has(a.id)){
+        appliedAnswers.add(a.id);
+        try{
+          await entry.pc.setRemoteDescription({ type:'answer', sdp: a.sdp });
+        }catch(e){}
+        removeFromList('answers', a.id);
+      }
+    }
+
+    // rejects to my outgoing offers
+    const rejects = await readJSON(roomKey('rejects'), []);
+    for(const r of rejects){
+      const entry = active[r.id];
+      if(entry && entry.role === 'sender' && !handledRejects.has(r.id)){
+        handledRejects.add(r.id);
+        entry.status = 'rejected';
+        renderSendProgress(r.id);
+        removeFromList('rejects', r.id);
+      }
+    }
+  }
+
+  /* ---------- rendering ---------- */
+  const el = id => document.getElementById(id);
+
+  function renderIdentity(){
+    el('deviceIconBtn').innerHTML = ICONS[myType];
+    el('nameInput').value = myName;
+    Array.from(document.querySelectorAll('#typePopover button')).forEach(b=>{
+      b.classList.toggle('active', b.dataset.type === myType);
+      b.innerHTML = ICONS[b.dataset.type];
+    });
+  }
+
+  function renderDeviceList(){
+    el('deviceCount').textContent = devices.length + ' online';
+    const list = el('deviceList');
+    if(devices.length === 0){
+      list.innerHTML = '<div class="empty-state">Belum ada perangkat lain di ruang <b class="mono">' + roomCode + '</b>. Buka halaman ini di perangkat lain lalu masukkan kode yang sama.</div>';
+      return;
+    }
+    list.innerHTML = devices.map(d => (
+      '<div class="device-item' + (selectedTargetId === d.id ? ' selected' : '') + '" data-id="' + d.id + '">' +
+        '<div class="icon">' + ICONS[d.type] + '</div>' +
+        '<div class="meta"><div class="dname">' + escapeHtml(d.name) + '</div><div class="dtype">' + TYPE_LABEL[d.type] + '</div></div>' +
+        '<div class="status-dot"></div>' +
+      '</div>'
+    )).join('');
+    Array.from(list.querySelectorAll('.device-item')).forEach(node=>{
+      node.addEventListener('click', ()=> selectTarget(node.dataset.id));
+    });
+  }
+
+  let selectedTargetId = null;
+  let chosenFile = null;
+  function selectTarget(id){
+    selectedTargetId = id;
+    chosenFile = null;
+    renderDeviceList();
+    const target = devices.find(d=>d.id===id);
+    if(!target) return;
+    el('sendPanel').style.display = 'block';
+    el('sendTargetName').textContent = target.name;
+    el('fileArea').innerHTML = '<label class="file-drop" for="fileInput">Ketuk untuk memilih file</label><input type="file" id="fileInput" />';
+    el('fileInput').addEventListener('change', onFileChosen);
+    el('sendBtn').disabled = true;
+    el('sendBtn').textContent = 'Pilih file dahulu';
+  }
+  function onFileChosen(e){
+    const f = e.target.files[0];
+    if(!f) return;
+    chosenFile = f;
+    el('fileArea').innerHTML = '<div class="file-chosen"><span class="fname">' + escapeHtml(f.name) + '</span><span class="fsize mono">' + fmtSize(f.size) + '</span></div>';
+    el('sendBtn').disabled = false;
+    el('sendBtn').textContent = 'Kirim file';
+  }
+  el('sendBtn').addEventListener('click', ()=>{
+    if(!chosenFile || !selectedTargetId) return;
+    const target = devices.find(d=>d.id===selectedTargetId);
+    if(!target) return;
+    el('sendBtn').disabled = true;
+    el('sendBtn').textContent = 'Mengirim...';
+    startSend(target, chosenFile);
+  });
+
+  function renderSendProgress(requestId){
+    const entry = active[requestId];
+    if(!entry) return;
+    const area = el('sendProgressArea');
+    let card = document.getElementById('sp_' + requestId);
+    if(!card){
+      card = document.createElement('div');
+      card.id = 'sp_' + requestId;
+      card.className = 'progress-card';
+      area.prepend(card);
+    }
+    const pct = Math.round((entry.progress || 0) * 100);
+    let statusText = 'Menghubungkan ke ' + entry.target.name + '...';
+    if(entry.status === 'sending') statusText = 'Mengirim ke ' + entry.target.name;
+    if(entry.status === 'done') statusText = 'Terkirim ke ' + entry.target.name;
+    if(entry.status === 'rejected') statusText = entry.target.name + ' menolak file ini';
+    card.innerHTML =
+      '<div class="top-row"><span>' + escapeHtml(entry.file.name) + '</span><span class="pct mono">' + (entry.status==='rejected' ? '' : pct + '%') + '</span></div>' +
+      '<div class="bar-track"><div class="bar-fill" style="width:' + (entry.status==='rejected' ? 0 : pct) + '%; background:' + (entry.status==='rejected' ? 'var(--danger)' : 'var(--signal)') + '"></div></div>' +
+      '<div class="progress-note">' + statusText + '</div>';
+    if(entry.status === 'done'){
+      el('sendBtn').disabled = false;
+      el('sendBtn').textContent = 'Kirim file lain';
+      selectedTargetId = null;
+      el('sendPanel').style.display = 'none';
+    }
+    if(entry.status === 'rejected'){
+      el('sendBtn').disabled = false;
+      el('sendBtn').textContent = 'Coba lagi';
+    }
+  }
+
+  function renderReceiveArea(){
+    const area = el('receiveArea');
+    el('tabDot').classList.toggle('show', !!pendingRequest);
+    if(pendingRequest){
+      const o = pendingRequest;
+      area.innerHTML =
+        '<div class="request-card">' +
+          '<div class="from">Permintaan masuk dari <b>' + escapeHtml(o.fromName) + '</b></div>' +
+          '<div class="file-row"><div style="flex:1;min-width:0"><div class="fname">' + escapeHtml(o.fileName) + '</div><div class="fsize mono">' + fmtSize(o.fileSize) + '</div></div></div>' +
+          '<div class="btn-row">' +
+            '<button class="primary-btn btn-reject" id="rejectBtn">Tolak</button>' +
+            '<button class="primary-btn btn-accept" id="acceptBtn">Terima</button>' +
+          '</div>' +
+        '</div>';
+      el('acceptBtn').addEventListener('click', ()=> acceptOffer(o));
+      el('rejectBtn').addEventListener('click', ()=> rejectOffer(o));
+      return;
+    }
+    // otherwise show active receive progress / done, or idle
+    const receiving = Object.entries(active).find(([id,e]) => e.role === 'receiver' && (e.status==='receiving' || e.status==='connecting'));
+    if(receiving){
+      area.innerHTML = '<div class="progress-card" id="rp_' + receiving[0] + '"></div>';
+      renderReceiveProgress(receiving[0], receiving[1].progress || 0);
+      return;
+    }
+    const done = Object.entries(active).find(([id,e]) => e.role === 'receiver' && e.status === 'done' && e.blob);
+    if(done){
+      renderReceiveDone(done[0]);
+      return;
+    }
+    area.innerHTML = '<div class="idle-note">Menunggu kiriman file. Biarkan tab ini terbuka — permintaan masuk akan muncul di sini.</div>';
+  }
+
+  function renderReceiveProgress(requestId, progress){
+    const entry = active[requestId];
+    if(!entry) return;
+    entry.progress = progress;
+    let card = document.getElementById('rp_' + requestId);
+    if(!card){
+      el('receiveArea').innerHTML = '<div class="progress-card" id="rp_' + requestId + '"></div>';
+      card = document.getElementById('rp_' + requestId);
+    }
+    const pct = Math.round(progress * 100);
+    const name = entry.meta ? entry.meta.name : entry.offerObj.fileName;
+    card.innerHTML =
+      '<div class="top-row"><span>' + escapeHtml(name) + '</span><span class="pct mono">' + pct + '%</span></div>' +
+      '<div class="bar-track"><div class="bar-fill" style="width:' + pct + '%"></div></div>' +
+      '<div class="progress-note">Menerima dari ' + escapeHtml(entry.offerObj.fromName) + '</div>';
+  }
+
+  function renderReceiveDone(requestId){
+    const entry = active[requestId];
+    if(!entry || !entry.blob) return;
+    const url = URL.createObjectURL(entry.blob);
+    el('receiveArea').innerHTML =
+      '<div class="done-card">' +
+        '<div>File diterima utuh</div>' +
+        '<div class="fname">' + escapeHtml(entry.meta.name) + '</div>' +
+        '<div class="fsize mono">' + fmtSize(entry.meta.size) + '</div>' +
+        '<a class="download-link" href="' + url + '" download="' + escapeHtml(entry.meta.name) + '">Simpan file</a>' +
+      '</div>';
+    showToast('File dari ' + entry.offerObj.fromName + ' siap disimpan');
+  }
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  let toastTimer = null;
+  function showToast(msg){
+    const t = el('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(()=> t.classList.remove('show'), 2600);
+  }
+
+  /* ---------- UI wiring ---------- */
+  el('deviceIconBtn').addEventListener('click', ()=> el('typePopover').classList.toggle('open'));
+  document.addEventListener('click', (e)=>{
+    if(!e.target.closest('#deviceIconBtn') && !e.target.closest('#typePopover')){
+      el('typePopover').classList.remove('open');
+    }
+  });
+  Array.from(document.querySelectorAll('#typePopover button')).forEach(b=>{
+    b.addEventListener('click', ()=>{
+      myType = b.dataset.type;
+      renderIdentity();
+      el('typePopover').classList.remove('open');
+      pushPresence();
+    });
+  });
+  let nameDebounce = null;
+  el('nameInput').addEventListener('input', (e)=>{
+    myName = e.target.value.slice(0,24) || 'Perangkat';
+    clearTimeout(nameDebounce);
+    nameDebounce = setTimeout(pushPresence, 400);
+  });
+
+  el('roomInput').value = roomCode;
+  el('roomInput').addEventListener('change', async (e)=>{
+    const oldCode = roomCode;
+    const next = (e.target.value || '').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6) || randomRoomCode();
+    e.target.value = next;
+    if(next === oldCode) return;
+    await removeSelfFromRoom(oldCode);
+    roomCode = next;
+    devices = [];
+    renderDeviceList();
+    pushPresence();
+    showToast('Bergabung ke ruang ' + roomCode);
+  });
+  el('newCodeBtn').addEventListener('click', async ()=>{
+    const oldCode = roomCode;
+    await removeSelfFromRoom(oldCode);
+    roomCode = randomRoomCode();
+    el('roomInput').value = roomCode;
+    devices = [];
+    renderDeviceList();
+    pushPresence();
+    showToast('Ruang baru dibuat: ' + roomCode);
+  });
+  el('copyCodeBtn').addEventListener('click', async ()=>{
+    try{ await navigator.clipboard.writeText(roomCode); showToast('Kode ' + roomCode + ' disalin'); }
+    catch(e){ showToast('Kode ruang: ' + roomCode); }
+  });
+
+  Array.from(document.querySelectorAll('.tab-btn')).forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      Array.from(document.querySelectorAll('.tab-btn')).forEach(b=>b.classList.remove('active'));
+      Array.from(document.querySelectorAll('section')).forEach(s=>s.classList.remove('active'));
+      btn.classList.add('active');
+      el('tab-' + btn.dataset.tab).classList.add('active');
+    });
+  });
+
+  el('fileInput').addEventListener('change', onFileChosen);
+
+  /* ---------- boot ---------- */
+  renderIdentity();
+  renderDeviceList();
+  renderReceiveArea();
+  pushPresence();
+  setInterval(pushPresence, 3000);
+  setInterval(refreshDeviceList, 2000);
+  setInterval(pollSignals, 1500);
+  window.addEventListener('pagehide', ()=>{ removeSelfFromRoom(roomCode); });
+
+})();
+</script>
+</body>
+</html>
