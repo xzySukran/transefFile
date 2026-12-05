@@ -5,7 +5,7 @@ import { cleanCode, codeFromUrl, randomCode, roomLink, saveToUrl } from './room.
 import { rtcConfig } from './ice-servers.js';
 import { createSignaling } from './signaling.js';
 import { createTransfers, isFinal } from './transfer.js';
-import { $, fmtSize, initTabs, notify, renderDevices, renderRequests, renderTransfer, setIcon } from './ui.js';
+import { $, fmtSize, initTabs, notify, renderDevices, renderRequests, renderTransfer, setIcon, totalSize } from './ui.js';
 
 const PRESENCE_EVERY = 3_000;
 const OFFLINE_AFTER = 12_000;
@@ -32,7 +32,7 @@ const signaling = createSignaling({
     else if (target) $('targetName').textContent = devices.get(target).name;
     showDevices();
   },
-  onSignal: (kind, data) => transfers.handle(kind, data),
+  onSignal: (kind, data) => transfers.handle(kind, data).catch(() => {}),
 });
 
 const transfers = createTransfers({
@@ -48,7 +48,7 @@ const transfers = createTransfers({
     if (offers.some(o => o.id === offer.id)) return;
     offers.push(offer);
     renderRequests(offers, answer);
-    notify(`Permintaan file dari ${offer.fromName}`);
+    notify(`Permintaan ${offer.files?.length ?? 0} file dari ${offer.fromName}`);
   },
 });
 
@@ -117,7 +117,7 @@ $('shareBtn').addEventListener('click', async () => {
 // ---------- kirim ----------
 function resetFile() {
   $('sendForm').reset();
-  $('fileName').textContent = 'Ketuk untuk memilih file';
+  $('fileName').textContent = 'Ketuk untuk memilih file (bisa lebih dari satu)';
   $('fileSize').textContent = '';
   $('sendBtn').disabled = true;
   $('sendBtn').textContent = 'Pilih file dahulu';
@@ -129,21 +129,22 @@ function selectTarget(id) {
   resetFile();
   showDevices();
 }
-$('fileInput').addEventListener('change', ({ target: { files: [file] } }) => {
-  if (!file) return resetFile();
-  $('fileName').textContent = file.name;
-  $('fileSize').textContent = fmtSize(file.size);
+$('fileInput').addEventListener('change', ({ target: input }) => {
+  const files = [...input.files];
+  if (!files.length) return resetFile();
+  $('fileName').textContent = files.length === 1 ? files[0].name : `${files.length} file dipilih`;
+  $('fileSize').textContent = fmtSize(totalSize(files));
   $('sendBtn').disabled = false;
-  $('sendBtn').textContent = 'Kirim file';
+  $('sendBtn').textContent = files.length === 1 ? 'Kirim file' : `Kirim ${files.length} file`;
 });
 $('sendForm').addEventListener('submit', event => {
   event.preventDefault();
   const peer = devices.get(target);
-  const file = $('fileInput').files[0];
-  if (!peer || !file) return;
+  const files = [...$('fileInput').files];
+  if (!peer || !files.length) return;
   $('sendBtn').disabled = true;
   $('sendBtn').textContent = 'Mengirim…';
-  transfers.send({ id: peer.id, name: peer.name }, file).catch(() => {
+  transfers.send({ id: peer.id, name: peer.name }, files).catch(() => {
     notify('Koneksi tidak bisa disiapkan di peramban ini');
     $('sendBtn').disabled = false;
     $('sendBtn').textContent = 'Kirim ulang';

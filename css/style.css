@@ -198,9 +198,18 @@
     display: grid; gap: 12px; border-color: var(--warn);
     & .from { font-size: 12.5px; color: var(--muted); }
     & .from b { color: var(--text); }
-    & .file { display: grid; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; }
-    & .size { color: var(--muted); }
     & .row > * { flex: 1; }
+  }
+
+  .files {
+    list-style: none; margin: 0; padding: 4px 12px;
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+    &:empty { display: none; }
+    & li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; font-size: 13.5px; }
+    & li + li { border-block-start: 1px solid var(--border); }
+    & .name { font: inherit; }
+    & .size { flex: none; color: var(--muted); }
+    & a { color: var(--signal); text-decoration: none; font-weight: 600; &::after { content: " ↓"; } }
   }
 
   .transfer {
@@ -210,7 +219,7 @@
     & .pct { flex: none; color: var(--signal); }
     & .note { font-size: 12px; color: var(--muted); }
     & .route { justify-self: start; font-size: 11.5px; color: var(--signal); border: 1px solid var(--signal-dim); border-radius: 6px; padding: 2px 7px; &:empty { display: none; } }
-    & .save { justify-self: center; padding-inline: 18px; }
+    & .save-all { justify-self: center; padding-inline: 18px; }
     &[data-state="done"] { border-color: var(--signal); }
     &[data-state="bad"] { --fill: var(--danger); & .pct { visibility: hidden; } }
   }

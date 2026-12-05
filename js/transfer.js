@@ -1,18 +1,14 @@
-// Transfer file lewat WebRTC DataChannel. Sinyal (offer/answer) lewat signaling.js.
+// Transfer file lewat WebRTC DataChannel. Sinyal (offer/answer/ice) lewat signaling.js.
+// Satu transfer = satu koneksi yang membawa satu atau beberapa file berurutan.
 // Setiap transfer adalah objek biasa; onChange(t) dipanggil tiap kali isinya berubah.
 
 import { rtcConfig } from './ice-servers.js';
 
-const TIMEOUT = { answer: 60_000, connect: 30_000, grace: 8_000, gather: 8_000 };
-const HIGH_WATER = 1 << 20;
+// grace: waktu menunggu koneksi pulih (termasuk ICE restart) sebelum dinyatakan gagal.
+const TIMEOUT = { answer: 60_000, connect: 30_000, grace: 15_000 };
+const HIGH_WATER = 4 << 20; // antrean kirim maks 4 MB: cukup untuk jalur relay yang lambat
 const FINAL = new Set(['done', 'rejected', 'failed', 'noanswer']);
 export const isFinal = t => FINAL.has(t.status);
-
-// Kandidat relay TURN bisa butuh beberapa detik; jangan kirim SDP sebelum sempat terkumpul.
-const gathered = pc => pc.iceGatheringState === 'complete' ? null : new Promise(resolve => {
-  pc.addEventListener('icegatheringstatechange', () => pc.iceGatheringState === 'complete' && resolve());
-  setTimeout(resolve, TIMEOUT.gather);
-});
 
 // Jalur yang terpakai: jaringan lokal, langsung lewat internet, atau lewat relay TURN.
 async function routeOf(pc) {
@@ -28,12 +24,20 @@ async function routeOf(pc) {
   return types.every(type => type === 'host') ? 'Jaringan lokal' : 'Langsung lewat internet (P2P)';
 }
 
+const label = files => files.length === 1 ? files[0].name : `${files.length} file`;
+
 export function createTransfers({ signal, onChange, onOffer }) {
   const transfers = new Map();
+  // Trickle ICE: kandidat koneksi dikirim satu per satu begitu ditemukan, jadi kedua sisi
+  // tidak perlu menunggu pengumpulan selesai. Kandidat yang datang sebelum SDP lawan
+  // dipasang (atau sebelum penerima menekan Terima) disimpan dulu di sini.
+  const early = new Map();
+
   const update = (t, patch) => { Object.assign(t, patch); onChange(t); };
   const finish = (t, status) => {
     if (isFinal(t)) return;
     clearTimeout(t.timer);
+    clearTimeout(t.grace);
     if (status !== 'done') t.pc?.close();
     update(t, { status });
   };
@@ -42,28 +46,51 @@ export function createTransfers({ signal, onChange, onOffer }) {
     t.timer = setTimeout(() => finish(t, status), ms);
   };
 
+  async function addIce(id, candidate) {
+    const pc = transfers.get(id)?.pc;
+    if (pc?.remoteDescription) return pc.addIceCandidate(candidate).catch(() => {});
+    if (!early.has(id)) early.set(id, []);
+    if (early.get(id).length < 50) early.get(id).push(candidate);
+  }
+  async function setRemote(t, description) {
+    await t.pc.setRemoteDescription(description);
+    for (const candidate of early.get(t.id) ?? []) await t.pc.addIceCandidate(candidate).catch(() => {});
+    early.delete(t.id);
+  }
+
   async function open(t) {
     transfers.set(t.id, t);
     onChange(t);
-    const pc = t.pc = new RTCPeerConnection(await rtcConfig());
-    let grace;
-    // "disconnected" di internet sering pulih sendiri; hanya "failed" yang langsung gagal.
+    const pc = t.pc = new RTCPeerConnection({ ...await rtcConfig(), iceCandidatePoolSize: 4 });
+    pc.onicecandidate = ({ candidate }) => candidate && signal(t.peer.id, 'ice', { id: t.id, candidate });
     pc.addEventListener('connectionstatechange', () => {
-      clearTimeout(grace);
-      if (pc.connectionState === 'failed') finish(t, 'failed');
-      if (pc.connectionState === 'disconnected') grace = setTimeout(() => finish(t, 'failed'), TIMEOUT.grace);
+      clearTimeout(t.grace);
+      if (isFinal(t) || !['disconnected', 'failed'].includes(pc.connectionState)) return;
+      if (pc.connectionState === 'failed') restart(t).catch(() => {});
+      t.grace = setTimeout(() => finish(t, 'failed'), TIMEOUT.grace);
     });
     return pc;
   }
 
-  async function send(peer, file) {
-    const t = { id: crypto.randomUUID(), role: 'send', peer, name: file.name, size: file.size, status: 'preparing', progress: 0 };
+  // Jaringan berganti (Wi-Fi ⇄ data seluler) atau jalur putus: cari jalur baru tanpa
+  // memutus DataChannel. Hanya pengirim yang memulai, sekali per transfer.
+  async function restart(t) {
+    if (t.role !== 'send' || t.restarted || !t.pc.remoteDescription) return;
+    t.restarted = true;
+    t.pc.restartIce();
+    await t.pc.setLocalDescription();
+    signal(t.peer.id, 'restart', { id: t.id, sdp: t.pc.localDescription.sdp });
+  }
+
+  async function send(peer, files) {
+    const list = files.map(({ name, size, type }) => ({ name, size, type }));
+    const t = { id: crypto.randomUUID(), role: 'send', peer, files: list, name: label(list), status: 'preparing', progress: 0 };
     const pc = await open(t);
     const dc = pc.createDataChannel('file');
     dc.onopen = async () => {
       clearTimeout(t.timer);
       update(t, { status: 'sending', route: await routeOf(pc) });
-      pump(t, dc, file);
+      pump(t, dc, files);
     };
     dc.onmessage = ({ data }) => {
       if (data !== 'ack') return;
@@ -72,27 +99,36 @@ export function createTransfers({ signal, onChange, onOffer }) {
     };
     dc.onclose = () => finish(t, 'failed');
     await pc.setLocalDescription();
-    await gathered(pc);
-    signal(peer.id, 'offer', { id: t.id, sdp: pc.localDescription.sdp, fileName: file.name, fileSize: file.size });
+    signal(peer.id, 'offer', { id: t.id, sdp: pc.localDescription.sdp, files: list });
     update(t, { status: 'waiting' });
     deadline(t, TIMEOUT.answer, 'noanswer');
   }
 
-  async function pump(t, dc, file) {
-    const size = Math.min(t.pc.sctp?.maxMessageSize || 16_384, 65_536);
+  // Protokol: untuk tiap file kirim header JSON {name,size,type} lalu potongan biner sebanyak size.
+  // Setelah file terakhir kirim "end"; penerima membalas "ack" setelah semua utuh.
+  async function pump(t, dc, files) {
+    const chunk = Math.min(t.pc.sctp?.maxMessageSize || 16_384, 65_536);
+    const total = files.reduce((sum, f) => sum + f.size, 0) || 1;
     dc.bufferedAmountLowThreshold = HIGH_WATER / 4;
-    dc.send(JSON.stringify({ name: file.name, size: file.size, mime: file.type }));
-    for (let offset = 0; offset < file.size; offset += size) {
-      if (dc.bufferedAmount > HIGH_WATER) await new Promise(resolve => dc.addEventListener('bufferedamountlow', resolve, { once: true }));
-      if (dc.readyState !== 'open') return finish(t, 'failed');
-      dc.send(await file.slice(offset, offset + size).arrayBuffer());
-      update(t, { progress: Math.min(1, (offset + size) / file.size) });
+    let sent = 0;
+    for (const [index, file] of files.entries()) {
+      update(t, { index });
+      dc.send(JSON.stringify(t.files[index]));
+      for (let offset = 0; offset < file.size; offset += chunk) {
+        if (dc.bufferedAmount > HIGH_WATER) await new Promise(resolve => dc.addEventListener('bufferedamountlow', resolve, { once: true }));
+        if (dc.readyState !== 'open') return finish(t, 'failed');
+        const data = await file.slice(offset, offset + chunk).arrayBuffer();
+        dc.send(data);
+        sent += data.byteLength;
+        update(t, { progress: sent / total });
+      }
     }
-    dc.send('eof'); // penerima membalas "ack" setelah file utuh; baru dianggap selesai
+    dc.send('end');
   }
 
   async function accept(offer) {
-    const t = { id: offer.id, role: 'receive', peer: { id: offer.from, name: offer.fromName }, name: offer.fileName, size: offer.fileSize, status: 'connecting', progress: 0 };
+    const files = offer.files ?? [];
+    const t = { id: offer.id, role: 'receive', peer: { id: offer.from, name: offer.fromName }, files, name: label(files), status: 'connecting', progress: 0, received: [] };
     const pc = await open(t);
     deadline(t, TIMEOUT.connect, 'failed');
     pc.ondatachannel = ({ channel }) => {
@@ -100,43 +136,68 @@ export function createTransfers({ signal, onChange, onOffer }) {
       receive(t, channel);
       routeOf(pc).then(route => update(t, { route }));
     };
-    await pc.setRemoteDescription({ type: 'offer', sdp: offer.sdp });
+    await setRemote(t, { type: 'offer', sdp: offer.sdp });
     await pc.setLocalDescription();
-    await gathered(pc);
     signal(offer.from, 'answer', { id: t.id, sdp: pc.localDescription.sdp });
   }
 
   function receive(t, dc) {
     dc.binaryType = 'arraybuffer';
-    const chunks = [];
-    let meta = {}, received = 0;
+    const total = t.files.reduce((sum, f) => sum + f.size, 0) || 1;
+    let file = null, chunks = [], got = 0, all = 0;
+    const save = () => {
+      t.received.push({ name: file.name, blob: new Blob(chunks, { type: file.type || 'application/octet-stream' }) });
+      file = null;
+      chunks = [];
+    };
     dc.onclose = () => finish(t, 'failed');
     dc.onmessage = ({ data }) => {
-      if (data instanceof ArrayBuffer) {
-        chunks.push(data);
-        received += data.byteLength;
-        return update(t, { status: 'receiving', progress: received / (meta.size || 1) });
+      if (data === 'end') {
+        dc.send('ack');
+        update(t, { progress: 1 });
+        return finish(t, 'done');
       }
-      if (data !== 'eof') return void (meta = JSON.parse(data));
-      dc.send('ack');
-      update(t, { name: meta.name, progress: 1, blob: new Blob(chunks, { type: meta.mime || 'application/octet-stream' }) });
-      finish(t, 'done');
+      if (typeof data === 'string') {
+        file = JSON.parse(data);
+        got = 0;
+        update(t, { index: t.received.length });
+        if (!file.size) save();
+        return;
+      }
+      if (!file) return;
+      chunks.push(data);
+      got += data.byteLength;
+      all += data.byteLength;
+      if (got >= file.size) save();
+      update(t, { status: 'receiving', progress: all / total });
     };
   }
 
   return {
     send,
     accept,
-    decline: offer => signal(offer.from, 'reject', { id: offer.id }),
-    handle(kind, data) {
+    decline(offer) {
+      early.delete(offer.id);
+      signal(offer.from, 'reject', { id: offer.id });
+    },
+    async handle(kind, data) {
+      if (kind === 'ice') return addIce(data.id, data.candidate);
       if (kind === 'offer') return transfers.has(data.id) || onOffer(data);
       const t = transfers.get(data.id);
-      if (t?.role !== 'send' || isFinal(t)) return;
-      if (kind === 'reject') finish(t, 'rejected');
-      if (kind === 'answer' && t.status === 'waiting') {
-        update(t, { status: 'connecting' });
-        deadline(t, TIMEOUT.connect, 'failed');
-        t.pc.setRemoteDescription({ type: 'answer', sdp: data.sdp }).catch(() => finish(t, 'failed'));
+      if (!t || isFinal(t)) return;
+      if (kind === 'restart' && t.role === 'receive') {
+        await t.pc.setRemoteDescription({ type: 'offer', sdp: data.sdp });
+        await t.pc.setLocalDescription();
+        return signal(t.peer.id, 'answer', { id: t.id, sdp: t.pc.localDescription.sdp });
+      }
+      if (t.role !== 'send') return;
+      if (kind === 'reject') return finish(t, 'rejected');
+      if (kind === 'answer' && t.pc.signalingState === 'have-local-offer') {
+        if (t.status === 'waiting') {
+          update(t, { status: 'connecting' });
+          deadline(t, TIMEOUT.connect, 'failed');
+        }
+        await setRemote(t, { type: 'answer', sdp: data.sdp }).catch(() => finish(t, 'failed'));
       }
     },
   };

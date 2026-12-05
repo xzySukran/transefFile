@@ -1,11 +1,14 @@
 # Kirim
 
-Kirim file utuh antar perangkat langsung dari peramban, di jaringan yang sama maupun jarak jauh. Tanpa akun, tanpa database, dan file tidak disimpan di server mana pun.
+Kirim satu atau banyak file utuh antar perangkat langsung dari peramban, di jaringan yang sama maupun jarak jauh. Tanpa akun, tanpa database, dan file tidak disimpan di server mana pun.
 
 ## Cara kerja
 
 1. Perangkat yang membuka **kode ruang** yang sama saling menemukan lewat broker MQTT publik (`signaling.js`). Broker hanya membawa pesan kecil: nama perangkat dan data koneksi.
-2. File dikirim langsung antar peramban lewat **WebRTC DataChannel** (`transfer.js`), terenkripsi DTLS.
+2. File dikirim langsung antar peramban lewat **WebRTC DataChannel** (`transfer.js`), terenkripsi DTLS. Beberapa file dikirim berurutan lewat satu koneksi.
+   - **Trickle ICE:** jalur koneksi dikirim satu per satu begitu ditemukan, jadi permintaan muncul di penerima dalam hitungan milidetik, bukan menunggu semua jalur terkumpul.
+   - **ICE restart:** jika jalur putus (mis. pindah Wi-Fi ⇄ data seluler), pengirim mencari jalur baru tanpa memutus transfer.
+   - Pesan sinyal dikirim dengan MQTT QoS 1 agar tidak hilang di jalan.
 3. Jika koneksi langsung diblokir (umum di data seluler), data lewat **relay TURN** (`ice-servers.js`). Relay tidak bisa membaca isi file.
 
 ## Struktur

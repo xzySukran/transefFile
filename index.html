@@ -65,8 +65,8 @@
 
       <form class="card send" id="sendForm" hidden>
         <p class="to">Mengirim ke <b id="targetName"></b></p>
-        <input type="file" id="fileInput" class="sr-only" required>
-        <label class="drop" for="fileInput"><span class="name" id="fileName">Ketuk untuk memilih file</span><span class="mono" id="fileSize"></span></label>
+        <input type="file" id="fileInput" class="sr-only" multiple required>
+        <label class="drop" for="fileInput"><span class="name" id="fileName">Ketuk untuk memilih file (bisa lebih dari satu)</span><span class="mono" id="fileSize"></span></label>
         <button type="submit" class="primary" id="sendBtn" disabled>Pilih file dahulu</button>
       </form>
       <div class="list" id="sendList"></div>
@@ -91,13 +91,17 @@
 
   <template id="requestTpl">
     <article class="card request">
-      <p class="from">Permintaan masuk dari <b></b></p>
-      <p class="file"><span class="name"></span><small class="mono size"></small></p>
+      <p class="from">Permintaan masuk dari <b></b> · <span class="mono total"></span></p>
+      <ul class="files"></ul>
       <div class="row">
         <button type="button" class="primary outline" data-answer="no">Tolak</button>
         <button type="button" class="primary" data-answer="yes">Terima</button>
       </div>
     </article>
+  </template>
+
+  <template id="fileTpl">
+    <li><span class="name"></span><small class="mono size"></small></li>
   </template>
 
   <template id="transferTpl">
@@ -106,7 +110,8 @@
       <progress max="1" value="0"></progress>
       <p class="note"></p>
       <span class="route"></span>
-      <a class="primary save" download hidden>Simpan file</a>
+      <ul class="files saves"></ul>
+      <button type="button" class="primary save-all" hidden>Simpan semua</button>
     </article>
   </template>
 </body>
