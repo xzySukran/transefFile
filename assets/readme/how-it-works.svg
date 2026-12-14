@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
+  <title id="title">Cara kerja Kirim dalam empat tahap</title>
+  <desc id="desc">1 gabung ruang lewat MQTT, 2 permintaan offer dan answer, 3 ICE memilih jalur lokal, P2P, atau TURN, 4 file dikirim per potongan lewat DataChannel terenkripsi lalu dicek dengan CRC-32.</desc>
+  <rect width="1200" height="360" rx="26" fill="#0e141f"/>
+  <rect x="1" y="1" width="1198" height="358" rx="25" fill="none" stroke="#2a3548" stroke-width="2"/>
+  <text x="64" y="62" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="600" letter-spacing="3" fill="#8493aa">SINYAL LEWAT BROKER</text>
+  <text x="616" y="62" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="600" letter-spacing="3" fill="#4fd8c7">DATA LANGSUNG ANTAR PERAMBAN</text>
+  <path d="M64 76 H590" stroke="#2a3548" stroke-width="2"/>
+  <path d="M616 76 H1136" stroke="#245e58" stroke-width="2"/>
+  <g transform="translate(64 96)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif">
+    <rect width="250" height="232" rx="16" fill="#161e2c" stroke="#2a3548" stroke-width="2"/>
+    <text x="24" y="44" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="20" font-weight="700" fill="#4fd8c7">01</text>
+    <text x="24" y="84" font-size="26" font-weight="700" fill="#e9eef6">Gabung ruang</text>
+    <text x="24" y="120" font-size="20" fill="#b7c2d3">Satu kode 6 huruf,</text>
+    <text x="24" y="147" font-size="20" fill="#b7c2d3">perangkat saling</text>
+    <text x="24" y="174" font-size="20" fill="#b7c2d3">terlihat.</text>
+    <rect x="24" y="188" width="134" height="30" rx="8" fill="#1d2637"/>
+    <text x="36" y="209" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#8493aa">MQTT · WSS</text>
+  </g>
+  <path d="M318 204 l14 8 l-14 8" fill="none" stroke="#4fd8c7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(338 96)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif">
+    <rect width="250" height="232" rx="16" fill="#161e2c" stroke="#2a3548" stroke-width="2"/>
+    <text x="24" y="44" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="20" font-weight="700" fill="#4fd8c7">02</text>
+    <text x="24" y="84" font-size="26" font-weight="700" fill="#e9eef6">Minta &amp; terima</text>
+    <text x="24" y="120" font-size="20" fill="#b7c2d3">Pengirim mengirim</text>
+    <text x="24" y="147" font-size="20" fill="#b7c2d3">daftar file, penerima</text>
+    <text x="24" y="174" font-size="20" fill="#b7c2d3">menekan Terima.</text>
+    <rect x="24" y="188" width="178" height="30" rx="8" fill="#1d2637"/>
+    <text x="36" y="209" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#8493aa">offer · answer</text>
+  </g>
+  <path d="M592 204 l14 8 l-14 8" fill="none" stroke="#4fd8c7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(612 96)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif">
+    <rect width="250" height="232" rx="16" fill="#161e2c" stroke="#245e58" stroke-width="2"/>
+    <text x="24" y="44" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="20" font-weight="700" fill="#4fd8c7">03</text>
+    <text x="24" y="84" font-size="26" font-weight="700" fill="#e9eef6">Sambungkan</text>
+    <text x="24" y="120" font-size="20" fill="#b7c2d3">Jalur tercepat:</text>
+    <text x="24" y="147" font-size="20" fill="#b7c2d3">jaringan lokal, P2P,</text>
+    <text x="24" y="174" font-size="20" fill="#b7c2d3">atau relay TURN.</text>
+    <rect x="24" y="188" width="211" height="30" rx="8" fill="#1d2637"/>
+    <text x="36" y="209" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#4fd8c7">ICE · STUN · TURN</text>
+  </g>
+  <path d="M866 204 l14 8 l-14 8" fill="none" stroke="#4fd8c7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(886 96)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif">
+    <rect width="250" height="232" rx="16" fill="#161e2c" stroke="#245e58" stroke-width="2"/>
+    <text x="24" y="44" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="20" font-weight="700" fill="#4fd8c7">04</text>
+    <text x="24" y="84" font-size="26" font-weight="700" fill="#e9eef6">Kirim &amp; cek</text>
+    <text x="24" y="120" font-size="20" fill="#b7c2d3">Potongan ≤ 64 KB,</text>
+    <text x="24" y="147" font-size="20" fill="#b7c2d3">lalu CRC-32 kedua</text>
+    <text x="24" y="174" font-size="20" fill="#b7c2d3">sisi dicocokkan.</text>
+    <rect x="24" y="188" width="222" height="30" rx="8" fill="#1d2637"/>
+    <text x="36" y="209" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#4fd8c7">DataChannel · DTLS</text>
+  </g>
+</svg>
