@@ -3,6 +3,7 @@
 import { TYPE_LABEL } from './device.js';
 import { isFinal } from './transfer.js';
 import { isIOS, mimeOf } from './mime.js';
+import { iosAudioWarning } from './media-check.js';
 
 export const $ = id => document.getElementById(id);
 const clone = id => $(id).content.firstElementChild.cloneNode(true);
@@ -190,6 +191,14 @@ function showSaves(card, received) {
     return li;
   });
   card.querySelector('.saves').replaceChildren(...links);
+  // Di iPhone: beri tahu kenapa video bisa tampil tetapi tanpa suara (bukan kesalahan transfer).
+  if (isIOS()) Promise.all(received.map(r => iosAudioWarning(r.blob, r.name))).then(warnings => {
+    const text = warnings.filter(Boolean).join('\n');
+    if (!text) return;
+    const warn = card.querySelector('.warn');
+    warn.textContent = `${text}\nFile diterima utuh; minta pengirim mengubah audionya ke AAC lalu kirim ulang.`;
+    warn.hidden = false;
+  });
   const all = card.querySelector('.save-all');
   all.hidden = received.length < 2;
   all.addEventListener('click', async () => {

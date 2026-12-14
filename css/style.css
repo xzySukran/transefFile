@@ -194,6 +194,12 @@
 
   .list { display: grid; gap: 12px; &:empty { display: none; } }
 
+  /* Peringatan non-fatal, mis. audio video tidak didukung iPhone */
+  .warn {
+    margin: 0; padding: 8px 12px; border: 1px solid var(--warn); border-radius: 10px;
+    color: var(--warn); font-size: 12.5px; white-space: pre-line;
+  }
+
   .request {
     display: grid; gap: 12px; border-color: var(--warn);
     & .from { font-size: 12.5px; color: var(--muted); }

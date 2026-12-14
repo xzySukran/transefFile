@@ -5,6 +5,7 @@ import { cleanCode, codeFromUrl, randomCode, roomLink, saveToUrl } from './room.
 import { rtcConfig } from './ice-servers.js';
 import { createSignaling } from './signaling.js';
 import { createTransfers, isFinal } from './transfer.js';
+import { iosAudioWarning } from './media-check.js';
 import { $, fmtSize, initTabs, notify, renderDevices, renderRequests, renderTransfer, setIcon, totalSize } from './ui.js';
 
 const PRESENCE_EVERY = 3_000;
@@ -115,7 +116,20 @@ $('shareBtn').addEventListener('click', async () => {
 });
 
 // ---------- kirim ----------
+let warnRun = 0;
+function showFileWarnings(files) {
+  const run = ++warnRun; // pilihan file bisa berganti sebelum pengecekan lama selesai
+  $('fileWarn').hidden = true;
+  Promise.all(files.map(f => iosAudioWarning(f))).then(warnings => {
+    if (run !== warnRun) return;
+    const text = warnings.filter(Boolean).join('\n');
+    $('fileWarn').textContent = text && `${text}\nAndroid dan PC tetap bisa memutar suaranya.`;
+    $('fileWarn').hidden = !text;
+  });
+}
+
 function resetFile() {
+  showFileWarnings([]);
   $('sendForm').reset();
   $('fileName').textContent = 'Ketuk untuk memilih file (bisa lebih dari satu)';
   $('fileSize').textContent = '';
@@ -136,6 +150,7 @@ $('fileInput').addEventListener('change', ({ target: input }) => {
   $('fileSize').textContent = fmtSize(totalSize(files));
   $('sendBtn').disabled = false;
   $('sendBtn').textContent = files.length === 1 ? 'Kirim file' : `Kirim ${files.length} file`;
+  showFileWarnings(files);
 });
 $('sendForm').addEventListener('submit', event => {
   event.preventDefault();

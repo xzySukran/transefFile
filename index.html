@@ -67,6 +67,7 @@
         <p class="to">Mengirim ke <b id="targetName"></b></p>
         <input type="file" id="fileInput" class="sr-only" multiple required>
         <label class="drop" for="fileInput"><span class="name" id="fileName">Ketuk untuk memilih file (bisa lebih dari satu)</span><span class="mono" id="fileSize"></span></label>
+        <p class="warn" id="fileWarn" role="status" hidden></p>
         <button type="submit" class="primary" id="sendBtn" disabled>Pilih file dahulu</button>
       </form>
       <div class="list" id="sendList"></div>
@@ -111,6 +112,7 @@
       <p class="note"></p>
       <span class="route"></span>
       <ul class="files saves"></ul>
+      <p class="warn" hidden></p>
       <button type="button" class="primary save-all" hidden>Simpan semua</button>
     </article>
   </template>

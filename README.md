@@ -25,6 +25,7 @@ js/ice-servers.js   Server STUN/TURN untuk koneksi jarak jauh
 js/transfer.js      Kirim dan terima file lewat WebRTC
 js/checksum.js      CRC-32 bertahap untuk cek keutuhan file
 js/mime.js          Penentuan MIME type dan deteksi iOS
+js/media-check.js   Cek codec audio video (peringatan audio Opus/Vorbis di iPhone)
 js/ui.js            Menggambar daftar perangkat, permintaan, dan progres
 ```
 
@@ -44,6 +45,11 @@ python3 -m http.server 8000
   ```
 
 ## Batasan
+
+- **Video tanpa suara di iPhone:** iPhone tidak bisa memutar audio Opus atau Vorbis di dalam MP4 (umum pada video hasil unduhan YouTube atau rekaman browser). File tetap terkirim utuh; aplikasi menampilkan peringatan. Ubah audionya ke AAC tanpa encode ulang video:
+  ```bash
+  ffmpeg -i input.mp4 -c:v copy -c:a aac -b:a 160k -movflags +faststart output.mp4
+  ```
 
 - File yang diterima ditampung di memori sampai selesai; file sangat besar (lebih dari ~1–2 GB) bisa gagal di ponsel.
 - Siapa pun yang tahu kode ruang bisa melihat nama perangkat, tetapi setiap kiriman harus diterima dulu.
