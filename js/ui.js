@@ -166,15 +166,37 @@ function download({ name, blob }) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-async function shareFiles(items) {
+// Cadangan bila Share Sheet tidak bisa dipakai: tombol diganti link unduhan biasa.
+// Unduhan harus terjadi langsung dari ketukan pengguna; setelah "await" Safari memblokirnya diam-diam,
+// jadi pengguna diminta mengetuk sekali lagi pada link ini (disimpan ke app File › Unduhan).
+function toLink(item, button) {
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(item.blob), download: item.name, textContent: 'Unduh' });
+  a.ariaLabel = `Unduh ${item.name}`;
+  button.replaceWith(a);
+  a.focus();
+}
+
+let sharing = false; // Safari menolak share() kedua selama Share Sheet masih terbuka
+async function shareFiles(items, button) {
+  if (sharing) return;
   const files = items.map(toFile);
+  if (!navigator.canShare?.({ files })) {
+    // Masih di dalam ketukan (belum ada await), jadi unduhan langsung masih diizinkan.
+    if (items.length === 1) return download(items[0]);
+    return notify('Perangkat ini tidak bisa menyimpan banyak file sekaligus. Simpan satu per satu.');
+  }
+  sharing = true;
   try {
-    if (!navigator.canShare?.({ files })) throw new TypeError('share-unsupported');
     await navigator.share({ files });
   } catch (err) {
     if (err.name === 'AbortError') return; // pengguna menutup Share Sheet
-    if (items.length === 1) return download(items[0]);
-    notify('Perangkat ini tidak bisa menyimpan banyak file sekaligus. Simpan satu per satu.');
+    if (items.length === 1 && button) {
+      toLink(items[0], button);
+      return notify('Share Sheet tidak bisa dibuka. Ketuk "Unduh" untuk menyimpan ke app File.');
+    }
+    notify('Share Sheet tidak bisa dibuka. Simpan file satu per satu.');
+  } finally {
+    sharing = false;
   }
 }
 
@@ -186,7 +208,7 @@ function showSaves(card, received) {
       ? Object.assign(document.createElement('button'), { type: 'button', className: 'save', textContent: 'Simpan' })
       : Object.assign(document.createElement('a'), { href: URL.createObjectURL(item.blob), download: item.name, textContent: 'Simpan' });
     action.ariaLabel = `Simpan ${item.name}`;
-    if (viaShare) action.addEventListener('click', () => shareFiles([item]));
+    if (viaShare) action.addEventListener('click', () => shareFiles([item], action));
     li.querySelector('.size').after(action);
     return li;
   });
