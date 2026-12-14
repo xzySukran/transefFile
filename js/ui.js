@@ -105,12 +105,14 @@ const NOTES = {
     rejected: '%s menolak file ini',
     noanswer: '%s tidak menjawab. Pastikan tab Penerima di perangkat itu terbuka, lalu kirim ulang.',
     failed: 'Gagal tersambung ke %s. Coba jaringan lain (mis. Wi-Fi ⇄ data seluler), lalu kirim ulang.',
+    corrupt: 'File rusak di perjalanan ke %s (checksum tidak cocok). Kirim ulang.',
   },
   receive: {
     connecting: 'Menyambungkan ke %s…',
     receiving: 'Menerima dari %s',
     done: 'Diterima utuh dari %s',
     failed: 'Koneksi dengan %s terputus. Minta pengirim mengirim ulang.',
+    corrupt: 'File dari %s berbeda dari aslinya (checksum tidak cocok) dan tidak disimpan. Minta pengirim mengirim ulang.',
   },
 };
 
@@ -140,8 +142,10 @@ function draw(t, peerName) {
   card.querySelector('.pct').textContent = `${Math.round(t.progress * 100)}%`;
   Object.assign(card.querySelector('progress'), { value: bad ? 1 : t.progress, ariaLabel: t.name });
   const busy = many && (t.status === 'sending' || t.status === 'receiving');
-  card.querySelector('.note').textContent = NOTES[t.role][t.status].replace('%s', peerName)
-    + (busy ? ` · file ${t.index + 1} dari ${t.files.length}: ${t.files[t.index].name}` : '');
+  const verified = t.status === 'done' && t.received?.length && t.received.every(f => f.verified);
+  card.querySelector('.note').textContent = (NOTES[t.role][t.status] ?? NOTES[t.role].failed).replace('%s', peerName)
+    + (busy ? ` · file ${t.index + 1} dari ${t.files.length}: ${t.files[t.index].name}` : '')
+    + (verified ? ' · checksum CRC-32 cocok' : '');
   card.querySelector('.route').textContent = t.route ?? '';
   if (t.status === 'done' && t.received && !card.querySelector('.saves').childElementCount) showSaves(card, t.received);
 }

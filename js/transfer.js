@@ -4,11 +4,12 @@
 
 import { rtcConfig } from './ice-servers.js';
 import { mimeOf } from './mime.js';
+import { crc32 } from './checksum.js';
 
 // grace: waktu menunggu koneksi pulih (termasuk ICE restart) sebelum dinyatakan gagal.
 const TIMEOUT = { answer: 60_000, connect: 30_000, grace: 15_000 };
 const HIGH_WATER = 4 << 20; // antrean kirim maks 4 MB: cukup untuk jalur relay yang lambat
-const FINAL = new Set(['done', 'rejected', 'failed', 'noanswer']);
+const FINAL = new Set(['done', 'rejected', 'failed', 'noanswer', 'corrupt']);
 export const isFinal = t => FINAL.has(t.status);
 
 // Jalur yang terpakai: jaringan lokal, langsung lewat internet, atau lewat relay TURN.
@@ -94,6 +95,7 @@ export function createTransfers({ signal, onChange, onOffer }) {
       pump(t, dc, files);
     };
     dc.onmessage = ({ data }) => {
+      if (data === 'corrupt') return finish(t, 'corrupt'); // penerima menolak: checksum tidak cocok
       if (data !== 'ack') return;
       finish(t, 'done');
       pc.close();
@@ -105,8 +107,9 @@ export function createTransfers({ signal, onChange, onOffer }) {
     deadline(t, TIMEOUT.answer, 'noanswer');
   }
 
-  // Protokol: untuk tiap file kirim header JSON {name,size,type} lalu potongan biner sebanyak size.
-  // Setelah file terakhir kirim "end"; penerima membalas "ack" setelah semua utuh.
+  // Protokol: untuk tiap file kirim header JSON {name,size,type} lalu potongan biner sebanyak size,
+  // lalu penutup JSON {crc} berisi CRC-32 seluruh isi file. Setelah file terakhir kirim "end";
+  // penerima membalas "ack" hanya jika semua file lengkap dan CRC-nya cocok.
   async function pump(t, dc, files) {
     const chunk = Math.min(t.pc.sctp?.maxMessageSize || 16_384, 65_536);
     const total = files.reduce((sum, f) => sum + f.size, 0) || 1;
@@ -115,14 +118,19 @@ export function createTransfers({ signal, onChange, onOffer }) {
     for (const [index, file] of files.entries()) {
       update(t, { index });
       dc.send(JSON.stringify(t.files[index]));
+      let crc = 0;
       for (let offset = 0; offset < file.size; offset += chunk) {
         if (dc.bufferedAmount > HIGH_WATER) await new Promise(resolve => dc.addEventListener('bufferedamountlow', resolve, { once: true }));
         if (dc.readyState !== 'open') return finish(t, 'failed');
         const data = await file.slice(offset, offset + chunk).arrayBuffer();
+        // File yang berubah/terpotong saat dibaca (mis. file cloud di Android) jangan dikirim diam-diam.
+        if (!data.byteLength) return finish(t, 'failed');
+        crc = crc32(data, crc);
         dc.send(data);
         sent += data.byteLength;
         update(t, { progress: sent / total });
       }
+      dc.send(JSON.stringify({ crc }));
     }
     dc.send('end');
   }
@@ -145,39 +153,56 @@ export function createTransfers({ signal, onChange, onOffer }) {
   function receive(t, dc) {
     dc.binaryType = 'arraybuffer';
     const total = t.files.reduce((sum, f) => sum + f.size, 0) || 1;
-    let file = null, chunks = [], got = 0, all = 0;
+    let file = null, chunks = [], got = 0, all = 0, crc = 0, withCrc = false;
     // Jumlah byte harus persis sama dengan ukuran di header. Kalau tidak, file dianggap rusak
     // dan penerima tidak mengirim "ack", sehingga tidak ada file korup yang tampak "diterima utuh".
     const save = () => {
-      if (got !== file.size) return false;
       const type = mimeOf(file.name, file.type);
-      t.received.push({ name: file.name, blob: new Blob(chunks, { type }) });
+      t.received.push({ name: file.name, blob: new Blob(chunks, { type }), crc, verified: false });
       file = null;
       chunks = [];
-      return true;
     };
     dc.onclose = () => finish(t, 'failed');
+    const corrupt = () => {
+      if (dc.readyState === 'open') dc.send('corrupt'); // beri tahu pengirim agar tidak menunggu
+      finish(t, 'corrupt');
+    };
     dc.onmessage = ({ data }) => {
+      if (isFinal(t)) return; // sudah gagal/selesai: abaikan sisa pesan di antrean
       if (data === 'end') {
+        // Pengirim lama (tanpa penutup CRC) tetap diterima; dari pengirim baru semua harus terverifikasi.
         const complete = !file && t.received.length === t.files.length;
         if (!complete) return finish(t, 'failed');
+        if (withCrc && !t.received.every(f => f.verified)) return corrupt();
         dc.send('ack');
         update(t, { progress: 1 });
         return finish(t, 'done');
       }
       if (typeof data === 'string') {
+        const msg = JSON.parse(data);
+        if ('crc' in msg) {
+          withCrc = true;
+          const last = t.received.at(-1);
+          if (file || !last || last.verified) return finish(t, 'failed');
+          if (last.crc !== msg.crc) return corrupt(); // isi berbeda dari aslinya
+          last.verified = true;
+          return;
+        }
         if (file) return finish(t, 'failed'); // file sebelumnya belum lengkap
-        file = JSON.parse(data);
+        file = msg;
         got = 0;
+        crc = 0;
         update(t, { index: t.received.length });
         if (!file.size) save();
         return;
       }
-      if (!file) return;
+      // Jaga-jaga: data biner harus ArrayBuffer. Blob (binaryType tidak didukung) = tidak bisa diproses.
+      if (!file || !(data instanceof ArrayBuffer)) return finish(t, 'failed');
       chunks.push(data);
       got += data.byteLength;
       all += data.byteLength;
       if (got > file.size) return finish(t, 'failed'); // kelebihan byte
+      crc = crc32(data, crc);
       if (got === file.size) save();
       update(t, { status: 'receiving', progress: all / total });
     };

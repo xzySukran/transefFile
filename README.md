@@ -9,6 +9,7 @@ Kirim satu atau banyak file utuh antar perangkat langsung dari peramban, di jari
    - **Trickle ICE:** jalur koneksi dikirim satu per satu begitu ditemukan, jadi permintaan muncul di penerima dalam hitungan milidetik, bukan menunggu semua jalur terkumpul.
    - **ICE restart:** jika jalur putus (mis. pindah Wi-Fi ⇄ data seluler), pengirim mencari jalur baru tanpa memutus transfer.
    - Pesan sinyal dikirim dengan MQTT QoS 1 agar tidak hilang di jalan.
+   - **Cek keutuhan:** tiap file diberi checksum CRC-32 oleh pengirim dan dihitung ulang oleh penerima. Jika tidak cocok, file tidak disimpan dan kedua sisi menampilkan pesan "checksum tidak cocok".
 3. Jika koneksi langsung diblokir (umum di data seluler), data lewat **relay TURN** (`ice-servers.js`). Relay tidak bisa membaca isi file.
 
 ## Struktur
@@ -22,6 +23,8 @@ js/room.js          Kode ruang dan link ruang (#KODE)
 js/signaling.js     Kehadiran perangkat dan pesan offer/answer lewat MQTT
 js/ice-servers.js   Server STUN/TURN untuk koneksi jarak jauh
 js/transfer.js      Kirim dan terima file lewat WebRTC
+js/checksum.js      CRC-32 bertahap untuk cek keutuhan file
+js/mime.js          Penentuan MIME type dan deteksi iOS
 js/ui.js            Menggambar daftar perangkat, permintaan, dan progres
 ```
 

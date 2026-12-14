@@ -207,9 +207,13 @@
     &:empty { display: none; }
     & li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; font-size: 13.5px; }
     & li + li { border-block-start: 1px solid var(--border); }
-    & .name { font: inherit; }
+    & .name { font: inherit; flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
     & .size { flex: none; color: var(--muted); }
-    & a { color: var(--signal); text-decoration: none; font-weight: 600; &::after { content: " ↓"; } }
+    & :is(a, .save) {
+      flex: none; padding: 0; border: 0; background: none;
+      color: var(--signal); text-decoration: none; font-weight: 600;
+      &::after { content: " ↓"; }
+    }
   }
 
   .transfer {
