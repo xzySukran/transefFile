@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://transferfiledevice.netlify.app"><b>Coba langsung →</b></a>
+  <a href="https://transeffile.pages.dev"><b>Coba langsung →</b></a>
   &nbsp;·&nbsp; <a href="#cara-pakai">Cara pakai</a>
   &nbsp;·&nbsp; <a href="#cara-kerja">Cara kerja</a>
   &nbsp;·&nbsp; <a href="#teknologi">Teknologi</a>
