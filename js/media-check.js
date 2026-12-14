@@ -1,14 +1,14 @@
 // Cek codec audio di video MP4/MOV tanpa library: baca kotak (box) "moov" lalu "stsd" tiap track audio.
 // Transfer file sudah utuh byte demi byte (lihat checksum.js), tetapi iPhone (Foto, Safari, File)
-// tidak bisa memutar audio Opus atau Vorbis di dalam MP4. Videonya tampil, suaranya hilang.
-// Video seperti ini biasanya hasil unduhan YouTube/yt-dlp, rekaman layar di browser,
-// atau hasil konversi aplikasi tertentu. Android memutarnya normal, jadi bug baru terlihat di iPhone.
+// tidak bisa memutar audio MP3, Opus, atau Vorbis di dalam MP4. Videonya tampil, suaranya hilang
+// (ikon speaker di app Foto abu-abu). Contoh: ekspor CapCut Android (file "lv_0_….mp4") memakai
+// audio MP3; unduhan YouTube/yt-dlp dan rekaman browser memakai Opus. Android memutarnya normal.
 
 const VIDEO_EXT = /\.(mp4|m4v|mov|3gp)$/i;
 const MAX_MOOV = 64 << 20; // moov lebih dari 64 MB tidak wajar: lewati saja
 
 // Codec audio yang TIDAK bisa diputar iPhone di dalam MP4/MOV.
-const IOS_UNSUPPORTED = { opus: 'Opus', vorbis: 'Vorbis' };
+const IOS_UNSUPPORTED = { mp3: 'MP3', opus: 'Opus', vorbis: 'Vorbis' };
 
 const fourcc = (v, at) => String.fromCharCode(v.getUint8(at), v.getUint8(at + 1), v.getUint8(at + 2), v.getUint8(at + 3));
 
@@ -96,7 +96,7 @@ export async function audioCodecs(file) {
       const [entry] = children(v, stsd.start + 8, stsd.end); // lewati version/flags + entry_count
       if (!entry) continue;
       const type = entry.type.trim().toLowerCase();
-      codecs.push(type === 'mp4a' ? mp4aCodec(v, entry) : type);
+      codecs.push(type === 'mp4a' ? mp4aCodec(v, entry) : type === '.mp3' ? 'mp3' : type);
     }
     return codecs;
   } catch {
@@ -110,5 +110,5 @@ export async function iosAudioWarning(file, name = file.name) {
   const codecs = await audioCodecs(file);
   const bad = codecs?.map(c => IOS_UNSUPPORTED[c]).find(Boolean);
   if (!bad) return null;
-  return `${name}: audio ${bad} tidak didukung iPhone (video tampil tanpa suara). Ubah audionya ke AAC dulu.`;
+  return `${name}: audio ${bad} di dalam video tidak didukung iPhone (video tampil tanpa suara). Ubah audionya ke AAC dulu.`;
 }

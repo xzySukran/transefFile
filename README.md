@@ -46,7 +46,7 @@ python3 -m http.server 8000
 
 ## Batasan
 
-- **Video tanpa suara di iPhone:** iPhone tidak bisa memutar audio Opus atau Vorbis di dalam MP4 (umum pada video hasil unduhan YouTube atau rekaman browser). File tetap terkirim utuh; aplikasi menampilkan peringatan. Ubah audionya ke AAC tanpa encode ulang video:
+- **Video tanpa suara di iPhone:** iPhone tidak bisa memutar audio MP3, Opus, atau Vorbis di dalam MP4 (mis. ekspor CapCut Android memakai MP3; unduhan YouTube atau rekaman browser memakai Opus). File tetap terkirim utuh; aplikasi menampilkan peringatan. Ubah audionya ke AAC tanpa encode ulang video:
   ```bash
   ffmpeg -i input.mp4 -c:v copy -c:a aac -b:a 160k -movflags +faststart output.mp4
   ```
