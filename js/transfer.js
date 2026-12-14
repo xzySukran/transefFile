@@ -3,6 +3,7 @@
 // Setiap transfer adalah objek biasa; onChange(t) dipanggil tiap kali isinya berubah.
 
 import { rtcConfig } from './ice-servers.js';
+import { mimeOf } from './mime.js';
 
 // grace: waktu menunggu koneksi pulih (termasuk ICE restart) sebelum dinyatakan gagal.
 const TIMEOUT = { answer: 60_000, connect: 30_000, grace: 15_000 };
@@ -83,7 +84,7 @@ export function createTransfers({ signal, onChange, onOffer }) {
   }
 
   async function send(peer, files) {
-    const list = files.map(({ name, size, type }) => ({ name, size, type }));
+    const list = files.map(({ name, size, type }) => ({ name, size, type: mimeOf(name, type) }));
     const t = { id: crypto.randomUUID(), role: 'send', peer, files: list, name: label(list), status: 'preparing', progress: 0 };
     const pc = await open(t);
     const dc = pc.createDataChannel('file');
@@ -145,19 +146,27 @@ export function createTransfers({ signal, onChange, onOffer }) {
     dc.binaryType = 'arraybuffer';
     const total = t.files.reduce((sum, f) => sum + f.size, 0) || 1;
     let file = null, chunks = [], got = 0, all = 0;
+    // Jumlah byte harus persis sama dengan ukuran di header. Kalau tidak, file dianggap rusak
+    // dan penerima tidak mengirim "ack", sehingga tidak ada file korup yang tampak "diterima utuh".
     const save = () => {
-      t.received.push({ name: file.name, blob: new Blob(chunks, { type: file.type || 'application/octet-stream' }) });
+      if (got !== file.size) return false;
+      const type = mimeOf(file.name, file.type);
+      t.received.push({ name: file.name, blob: new Blob(chunks, { type }) });
       file = null;
       chunks = [];
+      return true;
     };
     dc.onclose = () => finish(t, 'failed');
     dc.onmessage = ({ data }) => {
       if (data === 'end') {
+        const complete = !file && t.received.length === t.files.length;
+        if (!complete) return finish(t, 'failed');
         dc.send('ack');
         update(t, { progress: 1 });
         return finish(t, 'done');
       }
       if (typeof data === 'string') {
+        if (file) return finish(t, 'failed'); // file sebelumnya belum lengkap
         file = JSON.parse(data);
         got = 0;
         update(t, { index: t.received.length });
@@ -168,7 +177,8 @@ export function createTransfers({ signal, onChange, onOffer }) {
       chunks.push(data);
       got += data.byteLength;
       all += data.byteLength;
-      if (got >= file.size) save();
+      if (got > file.size) return finish(t, 'failed'); // kelebihan byte
+      if (got === file.size) save();
       update(t, { status: 'receiving', progress: all / total });
     };
   }

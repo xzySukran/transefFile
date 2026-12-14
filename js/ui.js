@@ -2,6 +2,7 @@
 
 import { TYPE_LABEL } from './device.js';
 import { isFinal } from './transfer.js';
+import { isIOS, mimeOf } from './mime.js';
 
 export const $ = id => document.getElementById(id);
 const clone = id => $(id).content.firstElementChild.cloneNode(true);
@@ -145,19 +146,52 @@ function draw(t, peerName) {
   if (t.status === 'done' && t.received && !card.querySelector('.saves').childElementCount) showSaves(card, t.received);
 }
 
+// Unduhan lewat <a download> dari blob: URL tidak andal di iOS Safari (file bisa terbuka di tab
+// baru, tersimpan tanpa tipe yang benar, dan unduhan beruntun diblokir karena tidak lagi dalam
+// gestur sentuhan). Di iOS, penyimpanan lewat Share Sheet: pengguna memilih "Simpan Gambar",
+// "Simpan Video", atau "Simpan ke File", dan iOS menerima file dengan tipe yang benar.
+const toFile = ({ name, blob }) => new File([blob], name, { type: mimeOf(name, blob.type) });
+
+function download({ name, blob }) {
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+async function shareFiles(items) {
+  const files = items.map(toFile);
+  try {
+    if (!navigator.canShare?.({ files })) throw new TypeError('share-unsupported');
+    await navigator.share({ files });
+  } catch (err) {
+    if (err.name === 'AbortError') return; // pengguna menutup Share Sheet
+    if (items.length === 1) return download(items[0]);
+    notify('Perangkat ini tidak bisa menyimpan banyak file sekaligus. Simpan satu per satu.');
+  }
+}
+
 function showSaves(card, received) {
-  const links = received.map(({ name, blob }) => {
-    const li = fileItem(name, blob.size);
-    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name, textContent: 'Simpan' });
-    a.ariaLabel = `Simpan ${name}`;
-    li.querySelector('.size').after(a);
+  const viaShare = isIOS() && typeof navigator.share === 'function';
+  const links = received.map(item => {
+    const li = fileItem(item.name, item.blob.size);
+    const action = viaShare
+      ? Object.assign(document.createElement('button'), { type: 'button', className: 'save', textContent: 'Simpan' })
+      : Object.assign(document.createElement('a'), { href: URL.createObjectURL(item.blob), download: item.name, textContent: 'Simpan' });
+    action.ariaLabel = `Simpan ${item.name}`;
+    if (viaShare) action.addEventListener('click', () => shareFiles([item]));
+    li.querySelector('.size').after(action);
     return li;
   });
   card.querySelector('.saves').replaceChildren(...links);
   const all = card.querySelector('.save-all');
   all.hidden = received.length < 2;
-  // Unduhan dijeda sebentar: sebagian peramban menolak banyak unduhan sekaligus.
   all.addEventListener('click', async () => {
+    // iOS: satu panggilan Share Sheet untuk semua file 
+    if (viaShare) return shareFiles(received);
+    // Peramban lain: unduhan dijeda sebentar karena sebagian menolak banyak unduhan sekaligus.
     for (const li of links) {
       li.querySelector('a').click();
       await new Promise(resolve => setTimeout(resolve, 400));
